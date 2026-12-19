@@ -3,10 +3,9 @@
 Run it with:  python -m streamlit run dashboard.py
 
 The page follows the questions a visitor has, in this order:
-1. Which agent should I use, and what will it cost me?
-2. How do the agents compare?
-3. What were they tested on?
-4. Can I trust these numbers?
+1. I have an idea. Which agent should build it, how accurate is it, and what does it cost?
+2. I know my workload. What will I pay every month?
+3. The details: the models, the tests and how we measured.
 """
 from base64 import b64encode
 from html import escape
@@ -14,19 +13,30 @@ from html import escape
 import plotly.graph_objects as go
 import streamlit as st
 
-from metrics import (HERE, RESULTS, comparable_runs, load_config, load_runs,
-                     make_insight, recommend, summarise)
+from advisor import AdvisorError, make_plan
+from metrics import (HERE, RESULTS, comparable_runs, likely_accuracy, load_config, load_runs,
+                     make_insight, plan_costs, recommend, summarise)
 
 # Colours that colour-blind people can also tell apart. Each agent keeps its own.
 AGENT_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600",
                 "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
-API_COLOR, HUMAN_COLOR = "#0b7a4b", "#d98e00"
-GREENS = ["#d5eedf", "#93cfae", "#45a577", "#0b7a4b", "#084a2f"]
-INK, GRID = "#14231b", "#d3ded5"
+API_COLOR, HUMAN_COLOR = "#2f63d8", "#e08a00"
+BLUES = ["#d6e3fb", "#93b4f2", "#5686e6", "#2f63d8", "#1b3a80"]
+INK, GRID, PAGE = "#16233f", "#d8e0ee", "#f3f6fb"
 LEVELS = ["easy", "medium", "hard"]
 
 # Example teams: (tasks a month, developer cost per hour in ₹)
 EXAMPLES = {"Freelancer": (30, 500), "Startup": (200, 800), "Big company": (2000, 1500)}
+
+# Example ideas for the planner
+IDEAS = {
+    "Food delivery": "An app where home cooks sell lunch boxes to nearby offices, with weekly "
+                     "subscriptions and online payment.",
+    "Clinic bookings": "A website where patients book, move and cancel doctor appointments, and "
+                       "get reminders. The clinic sees a calendar for every doctor.",
+    "Shared expenses": "An app for flatmates to split rent and bills, see who owes what, and "
+                       "settle up every month.",
+}
 
 # Which of the 7 bars light up for each digit:  a=top, then clockwise, g=middle
 BARS = {"a": "6,2 28,2 24,7 10,7", "b": "30,4 30,25 25,22 25,9", "c": "30,29 30,50 25,45 25,32",
@@ -81,7 +91,7 @@ def meter_display(old, new, cells):
     ghosts = "".join(f'<polygon transform="translate({cell * 40})" points="{points}"/>'
                      for cell in range(cells) for points in BARS.values())
     wait = FRAMES * 50 if frames else 0
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {cells * 40} 60" fill="#ff5a36">
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {cells * 40} 60" fill="#ffb938">
 <style>
 .frame {{ visibility: hidden; animation: show 50ms; }}
 .final {{ animation: hide {wait}ms; }}
@@ -89,10 +99,28 @@ def meter_display(old, new, cells):
 @keyframes hide {{ from, to {{ visibility: hidden; }} }}
 @media (prefers-reduced-motion: reduce) {{ .frame, .final {{ animation: none; }} }}
 </style>
-<g fill="#33130d">{ghosts}</g>{frames}<g class="final">{digit_shapes(text, cells)}</g></svg>"""
+<g fill="#2a2a33">{ghosts}</g>{frames}<g class="final">{digit_shapes(text, cells)}</g></svg>"""
     # Streamlit removes drawings from a page, but it does allow them as an image.
     image = b64encode(svg.encode()).decode()
     return f'<img alt="{text}" src="data:image/svg+xml;base64,{image}">'
+
+
+def accuracy_range(row):
+    low, high = likely_accuracy(row["passed"], row["runs"])
+    return f"{low:.0f}% to {high:.0f}%"
+
+
+def duration(minutes):
+    return f"{minutes:.0f} minutes" if minutes < 90 else f"{minutes / 60:.1f} hours"
+
+
+def html_table(header, rows):
+    """A simple table. The first column holds the row names."""
+    def line(cells, tag):
+        return "".join(f"<{tag}>{escape(str(cell))}</{tag}>" for cell in cells)
+    body = "".join(f"<tr><th>{escape(row[0])}</th>{line(row[1:], 'td')}</tr>" for row in rows)
+    return (f'<div class="scroll"><table class="facts"><thead><tr>{line(header, "th")}</tr></thead>'
+            f"<tbody>{body}</tbody></table></div>")
 
 
 def meter(row, results, cells, is_best):
@@ -108,14 +136,64 @@ def meter(row, results, cells, is_best):
   <div class="top"><span class="agent">{escape(row['agent'])}</span>{flag}</div>
   <div class="window">{display}<span>rupees<br>a month</span></div>
   <div class="parts">
+    <span>Accuracy <b>{row['success_rate']:.0f}%</b></span>
     <span>AI price <b>{monthly(row['avg_api_cost'] * per_month)}</b></span>
     <span>Your team fixing failures <b>{monthly(row['human_per_task'] * per_month)}</b></span>
     <span>Time per task <b>{row['avg_time_sec']:.0f} seconds</b></span>
   </div>
   <div class="lamps" style="grid-template-rows: repeat({attempts}, auto)" aria-hidden="true">{lamps}</div>
-  <small>{row['passed']} of {row['runs']} test runs passed. One column is one task, one lamp
-  is one try.</small>
+  <small>{row['passed']} of {row['runs']} tries passed. One column is one task, one lamp is one
+  try. On many more tasks like these, expect {accuracy_range(row)}.</small>
 </div>""")
+
+
+def use_idea():
+    """Put the chosen example in the text box."""
+    if st.session_state.idea_example:
+        st.session_state.idea = IDEAS[st.session_state.idea_example]
+
+
+def show_plan(plan, levels, ranges, rate):
+    """The answer for a founder: which agent, how accurate, how much, and what gets built."""
+    if not plan["parts"]:
+        st.warning(plan["summary"] or plan["watch_out"] or "Please describe your idea.")
+        return
+    costs = plan_costs(plan["parts"], levels)
+    best = costs.loc[costs["true_cost"].idxmin()]
+    with st.container(key="plan"):
+        st.html(f"""<h2 class="verdict">Build it with {escape(best['agent'])}</h2>
+<p class="lead">{escape(plan['summary'])} We estimate <b>{best['tasks']} small coding tasks</b> for
+a first version. On tasks like these, {escape(best['agent'])} was right
+<b>{best['accuracy']:.0f}%</b> of the time in our tests.</p>""")
+        left, right = st.columns(2, gap="large")
+        with left:
+            st.markdown("##### Your options")
+            st.html(html_table([""] + list(costs["agent"]), [
+                ["Accuracy on tasks like yours"] + [f"{v:.0f}%" for v in costs["accuracy"]],
+                ["Likely range with more tasks"] + [ranges[name] for name in costs["agent"]],
+                ["AI price"] + [monthly(v) for v in costs["ai_price"]],
+                ["With fixing its mistakes"] + [monthly(v) for v in costs["true_cost"]],
+                ["AI working time"] + [duration(v) for v in costs["minutes"]]]))
+            if plan["watch_out"]:
+                st.markdown("##### Have a person check this")
+                st.html(f"<p class='lead'>{escape(plan['watch_out'])}</p>")
+        with right:
+            st.markdown("##### What has to be built")
+            st.html("".join(
+                f"<div class='part'><b>{escape(p['name'])}</b><span>{p['tasks']} {p['level']} "
+                f"task{'s' if p['tasks'] > 1 else ''}</span><p>{escape(p['why'])}</p></div>"
+                for p in plan["parts"]))
+        st.caption(f"The list of parts is an AI's guess. Accuracy, price and time come from our "
+                   f"tests on small Python tasks, with a developer at ₹{rate:,} per hour. Design, "
+                   "hosting, testing the whole product and talking to customers are not included.")
+        lines = [f"# {plan['summary']}", "", f"Suggested AI: {best['agent']}", ""]
+        lines += [f"- {p['name']}: {p['tasks']} {p['level']} tasks. {p['why']}"
+                  for p in plan["parts"]]
+        lines += ["", f"Check carefully: {plan['watch_out']}", ""]
+        lines += [f"{row['agent']}: {row['accuracy']:.0f}% accuracy, {monthly(row['ai_price'])} AI "
+                  f"price, {monthly(row['true_cost'])} with fixes" for _, row in costs.iterrows()]
+        lines += ["", "Estimates by AgentMeter, based on small test tasks."]
+        st.download_button("Download this plan", "\n".join(lines), "build-plan.md", "text/markdown")
 
 
 def use_example():
@@ -149,9 +227,9 @@ st.html(HERE / "look.css")
 st.html("""
 <div class="roof">
   <div class="brand">AgentMeter</div>
-  <h1 class="headline">What will an AI coder really cost you?</h1>
-  <p class="intro">We gave AI coding agents the same tasks and tested every answer. When one
-  failed, we added the cost of a person fixing it. That is the real fare.</p>
+  <h1 class="headline">Which AI should build your idea?</h1>
+  <p class="intro">Describe what you want to build. You get the right AI coding agent, how accurate
+  it is, and what it really costs, based on tests we ran ourselves.</p>
 </div>""")
 
 if not RESULTS.exists():
@@ -172,7 +250,21 @@ all_runs, notes = comparable_runs(all_runs)
 order = [label for label in names.values() if label in set(all_runs["agent"])]
 attempts = config["attempts_per_task"]
 
-# ---------- 1. Which agent should I use? ----------
+# ---------- 1. I have an idea ----------
+
+with st.container(key="idea_box"):
+    st.subheader("What are you building?")
+    st.pills("Try an example", list(IDEAS), key="idea_example", on_change=use_idea)
+    with st.form("planner", border=False):
+        idea = st.text_area("Your idea, in your own words", key="idea", max_chars=2000, height=100,
+                            placeholder="Who is it for, and what should they be able to do?")
+        asked = st.form_submit_button("Plan my build", type="primary")
+    st.caption("Your text is sent to Claude, an AI by Anthropic, to make the plan.")
+plan_area = st.container()  # filled in below, when the developer cost is known
+
+# ---------- 2. I know my workload ----------
+
+st.html('<h2 class="section">Already coding with AI? Check your monthly bill</h2>')
 
 st.session_state.setdefault("per_month", 100)
 st.session_state.setdefault("rate", config["developer_hourly_rate_inr"])
@@ -193,6 +285,23 @@ with left.container(key="questions"):
     budget = st.number_input("Most you would pay an AI per task (₹, optional)", min_value=0.0,
                              value=None, step=1.0, placeholder="No limit",
                              help="Counts only what the AI company charges you.")
+
+by_level = summarise(all_runs, rate, attempts, by=("agent", "difficulty"))
+overall = summarise(all_runs, rate, attempts).set_index("agent").loc[order]
+overall["passed"] = (overall["success_rate"] * overall["runs"] / 100).round().astype(int)
+with plan_area:
+    if asked and not idea.strip():
+        st.warning("Write a sentence about your idea first, or pick an example.")
+    elif asked:
+        try:
+            with st.spinner("Splitting your idea into tasks..."):
+                st.session_state.plan = make_plan(idea)
+        except AdvisorError as problem:
+            st.session_state.pop("plan", None)
+            st.error(str(problem))
+    if "plan" in st.session_state:
+        show_plan(st.session_state.plan, by_level,
+                  {name: accuracy_range(row) for name, row in overall.iterrows()}, rate)
 
 runs = all_runs if level == "Any" else all_runs[all_runs["difficulty"] == level.lower()]
 table = summarise(runs, rate, attempts).set_index("agent").loc[order].reset_index()
@@ -232,8 +341,32 @@ with right.container(key="answer"):
 
 # ---------- The details, for those who want them ----------
 
-compare, tested, trust = st.tabs(["Compare agents", "What they were tested on",
-                                  "How we measured"])
+compare, models, tested, trust = st.tabs(["Compare agents", "Meet the models",
+                                          "What they were tested on", "How we measured"])
+
+with models:
+    st.markdown("Everything here is measured by us, except the list prices.")
+    prices = {names[a["name"]]: a for a in config["agents"]}
+    strong = {name: [] for name in order}
+    for column, better, words in (("avg_api_cost", "min", "lowest price"),
+                                  ("avg_time_sec", "min", "fastest"),
+                                  ("success_rate", "max", "most tests passed")):
+        strong[getattr(overall[column], f"idx{better}")()].append(words)
+    level_rate = by_level.pivot(index="difficulty", columns="agent", values="success_rate")
+    rows = [["Strong points"] + [", ".join(strong[n]).capitalize() or "-" for n in order],
+            ["Accuracy in our tests"] + [f"{overall.loc[n, 'success_rate']:.0f}%" for n in order],
+            ["Likely accuracy with more tasks"] + [accuracy_range(overall.loc[n]) for n in order]]
+    rows += [[f"Accuracy on {d} tasks"] + [f"{level_rate.loc[d, n]:.0f}%" for n in order]
+             for d in LEVELS if d in level_rate.index]
+    rows += [["Time per task"] + [f"{overall.loc[n, 'avg_time_sec']:.0f} seconds" for n in order],
+             ["AI price per task"] + [rupees(overall.loc[n, "avg_api_cost"]) for n in order],
+             ["List price, 1 million tokens in"] + [f"${prices[n]['price_input']:.2f}" for n in order],
+             ["List price, 1 million tokens out"]
+             + [f"${prices[n]['price_output']:.2f}" for n in order]]
+    st.html(html_table([""] + order, rows))
+    st.caption("A token is a small piece of text, roughly three quarters of an English word. "
+               "Likely accuracy is a range, because a small test can be lucky. Large or "
+               "unusual projects can be harder than our test tasks.")
 
 with compare:
     st.markdown(f"**{make_insight(table)}**")
@@ -265,7 +398,7 @@ with compare:
             figure.add_scatter(
                 x=[row["avg_api_cost"]], y=[row["success_rate"]], name=row["agent"],
                 mode="markers+text", text=[row["agent"]], textposition="bottom center",
-                marker=dict(size=18, color=colors[row["agent"]], line=dict(width=2, color="#f1f6f1")),
+                marker=dict(size=18, color=colors[row["agent"]], line=dict(width=2, color=PAGE)),
                 hovertemplate=f"<b>{row['agent']}</b><br>₹%{{x:.2f}} per task<br>"
                               "%{y:.0f}% passed<extra></extra>")
         widest = table["avg_api_cost"].max()
@@ -317,7 +450,7 @@ with tested:
     figure = go.Figure(go.Heatmap(
         z=(passed / done * 100).values, x=order,
         y=[f"{task_title(t)} ({level_of[t]})" for t in tasks],
-        zmin=0, zmax=100, colorscale=GREENS, xgap=2, ygap=2, showscale=False,
+        zmin=0, zmax=100, colorscale=BLUES, xgap=2, ygap=2, showscale=False,
         text=[[f"{int(p)} of {int(d)}" for p, d in zip(*pair)]
               for pair in zip(passed.values, done.values)],
         texttemplate="%{text}",
