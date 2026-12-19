@@ -70,6 +70,42 @@ def summarise(runs, hourly_rate, attempts, by=("agent",)):
     return pd.DataFrame(rows)
 
 
+def times(number):
+    """Write a ratio in a short way: 3 -> "3x", 1.24 -> "1.2x"."""
+    return f"{number:.0f}×" if number >= 10 else f"{number:.1f}×".replace(".0×", "×")
+
+
+def make_insight(table):
+    """One sentence that says what the numbers mean. Always based on the data."""
+    if len(table) < 2:
+        return "Run at least two agents to compare them."
+    cheap = table.loc[table["avg_api_cost"].idxmin()]
+    best = table.loc[table["true_cost_per_task"].idxmin()]
+    if cheap["agent"] == best["agent"]:
+        second = table.drop(best.name)
+        second = second.loc[second["true_cost_per_task"].idxmin()]
+        return (f"{best['agent']} is the cheapest per run and stays the cheapest after "
+                f"counting human fixes: ₹{best['true_cost_per_task']:,.2f} per task, "
+                f"against ₹{second['true_cost_per_task']:,.2f} for {second['agent']}.")
+    return (f"{cheap['agent']} looks {times(best['avg_api_cost'] / cheap['avg_api_cost'])} "
+            f"cheaper per run than {best['agent']}, but really costs "
+            f"{times(cheap['true_cost_per_task'] / best['true_cost_per_task'])} more per task "
+            f"once you count fixing its failures.")
+
+
+def recommend(table, budget):
+    """Pick the agent with the lowest true cost whose API cost fits the budget."""
+    fits = table[table["avg_api_cost"] <= budget]
+    if fits.empty:
+        cheapest = table.loc[table["avg_api_cost"].idxmin()]
+        return None, (f"No agent fits this budget. The cheapest is {cheapest['agent']}, "
+                      f"at ₹{cheapest['avg_api_cost']:.2f} per run.")
+    best = fits.loc[fits["true_cost_per_task"].idxmin()]
+    return best["agent"], (f"It passed {best['success_rate']:.0f}% of these tasks at "
+                           f"₹{best['avg_api_cost']:.2f} per run, and has the lowest true cost "
+                           f"within your budget: ₹{best['true_cost_per_task']:,.2f} per task.")
+
+
 def coverage_warnings(runs):
     """Comparing agents is only fair if they did the same tasks equally often."""
     counts = runs.pivot_table(index="task_id", columns="agent", values="run_id",

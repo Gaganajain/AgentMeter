@@ -14,7 +14,9 @@ import json
 import shutil
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
@@ -155,24 +157,41 @@ def main():
     finished_ids = {row["run_id"] for row in finished}
 
     jobs = [(agent, task, attempt) for task in tasks for agent in agents
-            for attempt in range(1, attempts + 1)]
-    spent = 0
-    for number, (agent, task, attempt) in enumerate(jobs, start=1):
-        label = f"[{number}/{len(jobs)}] {agent['name']} | {task.name} | try {attempt}"
-        if f"{agent['name']}__{task.name}__{attempt}" in finished_ids:
-            print(f"{label}: already done, skipped")
-            continue
-        if spent >= config["max_spend_inr"]:
-            print(f"Stopped: this session reached the ₹{config['max_spend_inr']} limit.")
-            break
+            for attempt in range(1, attempts + 1)
+            if f"{agent['name']}__{task.name}__{attempt}" not in finished_ids]
+    already_done = len(tasks) * len(agents) * attempts - len(jobs)
+    print(f"{len(jobs)} runs to do, {already_done} already done.")
 
+    # Several runs happen at the same time. The lock makes them take turns
+    # when they save a row or count the money.
+    lock = threading.Lock()
+    totals = {"spent": 0, "done": 0, "no_credit": False}
+
+    def do_job(job):
+        agent, task, attempt = job
+        if totals["spent"] >= config["max_spend_inr"] or totals["no_credit"]:
+            return
         row = run_once(agent, task, attempt, config, api_key)
-        save_rows([row], "a")
-        spent += row["api_cost_inr"]
-        result = "ERROR" if row["error"] else "pass" if row["success"] else "FAIL"
-        print(f"{label}: {result} {row['tests_passed']}/{row['tests_total']} tests, "
-              f"{row['wall_time_sec']}s, ₹{row['api_cost_inr']:.3f} {row['error']}")
+        with lock:
+            save_rows([row], "a")
+            totals["spent"] += row["api_cost_inr"]
+            totals["done"] += 1
+            if "API error 402" in row["error"]:
+                totals["no_credit"] = True  # no point in starting more runs
+            result = "ERROR" if row["error"] else "pass" if row["success"] else "FAIL"
+            print(f"[{totals['done']}/{len(jobs)}] {agent['name']} | {task.name} | "
+                  f"try {attempt}: {result} {row['tests_passed']}/{row['tests_total']} tests, "
+                  f"{row['wall_time_sec']}s, ₹{row['api_cost_inr']:.3f} {row['error']}")
 
+    with ThreadPoolExecutor(max_workers=config["parallel_runs"]) as pool:
+        list(pool.map(do_job, jobs))
+
+    if totals["no_credit"]:
+        print("Stopped: your OpenRouter account is out of credit. Add some, then run "
+              "the same command again to continue.")
+    spent = totals["spent"]
+    if spent >= config["max_spend_inr"]:
+        print(f"Stopped: this session reached the ₹{config['max_spend_inr']} limit.")
     print(f"\nFinished. This session cost ₹{spent:.2f}. Results: {RESULTS}")
 
 

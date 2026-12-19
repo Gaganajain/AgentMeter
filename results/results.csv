@@ -1,7 +1,25 @@
 run_id,agent,model,task_id,difficulty,attempt,input_tokens,output_tokens,api_cost_inr,reported_cost_inr,wall_time_sec,steps_used,tool_calls,tests_passed,tests_total,success,timed_out,error
-haiku__task_01_password_check__1,haiku,anthropic/claude-haiku-5.5,task_01_password_check,easy,1,3361,810,0.06847,0.06847,7.4,3,4,9,9,True,False,
-haiku__task_01_password_check__2,haiku,anthropic/claude-haiku-5.5,task_01_password_check,easy,2,3343,535,0.0556,0.0556,5.4,3,4,9,9,True,False,
-haiku__task_01_password_check__3,haiku,anthropic/claude-haiku-5.5,task_01_password_check,easy,3,3349,509,0.054455,0.054455,4.8,3,4,9,9,True,False,
-haiku__task_02_fix_shopping_cart__1,haiku,anthropic/claude-haiku-5.5,task_02_fix_shopping_cart,medium,1,4900,1091,0.09567,0.09567,6.7,3,4,10,10,True,False,
-haiku__task_02_fix_shopping_cart__2,haiku,anthropic/claude-haiku-5.5,task_02_fix_shopping_cart,medium,2,9730,1425,0.155723,0.155723,10.7,5,4,10,10,True,False,
-haiku__task_02_fix_shopping_cart__3,haiku,anthropic/claude-haiku-5.5,task_02_fix_shopping_cart,medium,3,9935,1535,0.162699,0.162699,12.2,5,4,10,10,True,False,
+haiku__task_01_password_check__3,haiku,anthropic/claude-haiku-5.5,task_01_password_check,easy,3,3392,448,0.052034,0.052034,7.2,3,4,9,9,True,False,
+haiku__task_01_password_check__1,haiku,anthropic/claude-haiku-5.5,task_01_password_check,easy,1,3425,498,0.054649,0.054649,6.7,3,4,9,9,True,False,
+haiku__task_01_password_check__2,haiku,anthropic/claude-haiku-5.5,task_01_password_check,easy,2,3378,478,0.053291,0.053291,9.0,3,4,9,9,True,False,
+gpt-oss__task_01_password_check__2,gpt-oss,openai/gpt-oss-20b,task_01_password_check,easy,2,3755,624,0.017902,0.010798,15.7,5,3,9,9,True,False,
+haiku__task_02_fix_shopping_cart__1,haiku,anthropic/claude-haiku-5.5,task_02_fix_shopping_cart,medium,1,6785,905,0.104493,0.104493,7.3,4,4,10,10,True,False,
+haiku__task_02_fix_shopping_cart__2,haiku,anthropic/claude-haiku-5.5,task_02_fix_shopping_cart,medium,2,7019,1071,0.114323,0.114323,8.5,4,4,10,10,True,False,
+haiku__task_02_fix_shopping_cart__3,haiku,anthropic/claude-haiku-5.5,task_02_fix_shopping_cart,medium,3,9720,1468,0.157617,0.157617,10.4,5,4,10,10,True,False,
+gpt-oss__task_01_password_check__1,gpt-oss,openai/gpt-oss-20b,task_01_password_check,easy,1,13675,1621,0.057372,0.033291,37.6,13,7,9,9,True,False,
+gpt-oss__task_02_fix_shopping_cart__2,gpt-oss,openai/gpt-oss-20b,task_02_fix_shopping_cart,medium,2,12033,1453,0.050803,0.027898,22.0,9,4,10,10,True,False,
+haiku__task_03_library_reservations__1,haiku,anthropic/claude-haiku-5.5,task_03_library_reservations,hard,1,14603,3535,0.298216,0.298216,19.4,4,8,15,15,True,False,
+gpt-oss__task_02_fix_shopping_cart__1,gpt-oss,openai/gpt-oss-20b,task_02_fix_shopping_cart,medium,1,10023,1522,0.046061,0.026087,29.1,7,5,10,10,True,False,
+haiku__task_03_library_reservations__2,haiku,anthropic/claude-haiku-5.5,task_03_library_reservations,hard,2,13650,2822,0.256475,0.256475,13.7,4,8,15,15,True,False,
+haiku__task_03_library_reservations__3,haiku,anthropic/claude-haiku-5.5,task_03_library_reservations,hard,3,13378,2704,0.248511,0.248511,13.0,4,8,15,15,True,False,
+gpt-oss__task_02_fix_shopping_cart__3,gpt-oss,openai/gpt-oss-20b,task_02_fix_shopping_cart,medium,3,25527,2933,0.105981,0.055889,45.1,13,8,10,10,True,False,
+gpt-oss__task_01_password_check__3,gpt-oss,openai/gpt-oss-20b,task_01_password_check,easy,3,28224,4943,0.137597,0.074476,65.8,15,10,9,9,True,False,
+haiku__task_04_mini_spreadsheet__3,haiku,anthropic/claude-haiku-5.5,task_04_mini_spreadsheet,hard,3,0,0,0.0,0.0,0.2,1,0,0,27,False,False,"RuntimeError: API error 402: This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits."
+gpt-oss__task_03_library_reservations__2,gpt-oss,openai/gpt-oss-20b,task_03_library_reservations,hard,2,19280,4553,0.108123,0.067039,50.7,12,6,14,15,False,False,"RuntimeError: API error 402: This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits."
+gpt-oss__task_04_mini_spreadsheet__2,gpt-oss,openai/gpt-oss-20b,task_04_mini_spreadsheet,hard,2,0,0,0.0,0.0,0.2,1,0,0,27,False,False,"RuntimeError: API error 402: This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits."
+gpt-oss__task_04_mini_spreadsheet__3,gpt-oss,openai/gpt-oss-20b,task_04_mini_spreadsheet,hard,3,0,0,0.0,0.0,0.2,1,0,0,27,False,False,"RuntimeError: API error 402: This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits."
+haiku__task_05_key_value_store__1,haiku,anthropic/claude-haiku-5.5,task_05_key_value_store,hard,1,0,0,0.0,0.0,0.2,1,0,0,17,False,False,"RuntimeError: API error 402: This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits."
+haiku__task_05_key_value_store__2,haiku,anthropic/claude-haiku-5.5,task_05_key_value_store,hard,2,0,0,0.0,0.0,0.2,1,0,0,17,False,False,"RuntimeError: API error 402: This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits."
+haiku__task_05_key_value_store__3,haiku,anthropic/claude-haiku-5.5,task_05_key_value_store,hard,3,0,0,0.0,0.0,0.2,1,0,0,17,False,False,"RuntimeError: API error 402: This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits."
+haiku__task_04_mini_spreadsheet__2,haiku,anthropic/claude-haiku-5.5,task_04_mini_spreadsheet,hard,2,4597,8157,0.419284,0.419284,40.3,3,3,0,27,False,False,"RuntimeError: API error 402: This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits."
+haiku__task_04_mini_spreadsheet__1,haiku,anthropic/claude-haiku-5.5,task_04_mini_spreadsheet,hard,1,15203,16168,0.887341,0.887341,76.0,4,5,1,27,False,False,"RuntimeError: API error 402: This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits."

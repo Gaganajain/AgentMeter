@@ -5,7 +5,7 @@ Run it with:  python -m pytest test_metrics.py
 import pandas as pd
 import pytest
 
-from metrics import coverage_warnings, load_runs, summarise
+from metrics import coverage_warnings, load_runs, make_insight, recommend, summarise
 
 
 def make_runs(*rows):
@@ -48,6 +48,19 @@ def test_cheap_agent_can_cost_more():
     table = summarise(runs, 800, 1).set_index("agent")
     assert table.loc["cheap", "true_cost_per_task"] == 401
     assert table.loc["dear", "true_cost_per_task"] == 50
+
+    table = table.reset_index()
+    assert make_insight(table) == (
+        "cheap looks 50× cheaper per run than dear, but really costs 8× more per task "
+        "once you count fixing its failures.")
+    assert recommend(table, budget=100)[0] == "dear"
+    assert recommend(table, budget=10)[0] == "cheap"
+    assert recommend(table, budget=0.5)[0] is None
+
+
+def test_insight_when_the_cheap_agent_really_wins():
+    runs = make_runs(("cheap", "t1", True, 1, 5, 60), ("dear", "t1", True, 50, 5, 60))
+    assert "stays the cheapest" in make_insight(summarise(runs, 800, 1))
 
 
 def test_uneven_runs_give_a_warning():
