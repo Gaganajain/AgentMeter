@@ -82,11 +82,11 @@ def make_insight(table):
     cheap = table.loc[table["avg_api_cost"].idxmin()]
     best = table.loc[table["true_cost_per_task"].idxmin()]
     if cheap["agent"] == best["agent"]:
-        second = table.drop(best.name)
-        second = second.loc[second["true_cost_per_task"].idxmin()]
-        return (f"{best['agent']} is the cheapest per run and stays the cheapest after "
-                f"counting human fixes: ₹{best['true_cost_per_task']:,.2f} per task, "
-                f"against ₹{second['true_cost_per_task']:,.2f} for {second['agent']}.")
+        dear = table.loc[table["avg_api_cost"].idxmax()]
+        return (f"{dear['agent']} costs {times(dear['avg_api_cost'] / best['avg_api_cost'])} "
+                f"more per run than {best['agent']}, but that did not pay off here: it passed "
+                f"{dear['success_rate']:.0f}% of its runs, {best['agent']} passed "
+                f"{best['success_rate']:.0f}%.")
     return (f"{cheap['agent']} looks {times(best['avg_api_cost'] / cheap['avg_api_cost'])} "
             f"cheaper per run than {best['agent']}, but really costs "
             f"{times(cheap['true_cost_per_task'] / best['true_cost_per_task'])} more per task "
@@ -106,15 +106,18 @@ def recommend(table, budget):
                            f"within your budget: ₹{best['true_cost_per_task']:,.2f} per task.")
 
 
-def coverage_warnings(runs):
-    """Comparing agents is only fair if they did the same tasks equally often."""
+def comparable_runs(runs):
+    """Keep only agents that did all the runs. Comparing is only fair that way.
+
+    Returns the runs to use, and a note for every agent that was left out.
+    """
     counts = runs.pivot_table(index="task_id", columns="agent", values="run_id",
                               aggfunc="count", fill_value=0)
-    uneven = counts[counts.nunique(axis=1) > 1]
-    if uneven.empty:
-        return []
-    return [f"The agents did not do the same runs yet ({len(uneven)} tasks differ), "
-            "so do not compare them."]
+    fullest = counts[counts.sum().idxmax()]
+    keep = [agent for agent in counts if (counts[agent] == fullest).all()]
+    notes = [f"{agent} is left out: it finished {counts[agent].sum()} of {fullest.sum()} runs."
+             for agent in counts if agent not in keep]
+    return runs[runs["agent"].isin(keep)], notes
 
 
 def main():
@@ -130,6 +133,7 @@ def main():
     if runs.empty:
         sys.exit("There are no finished runs in the results file.")
     skipped = len(pd.read_csv(options.file)) - len(runs)
+    runs, notes = comparable_runs(runs)
 
     for title, by in (("PER AGENT", ["agent"]),
                       ("PER AGENT AND DIFFICULTY", ["agent", "difficulty"])):
@@ -141,8 +145,8 @@ def main():
         print(table.to_string(float_format=lambda x: f"{x:.2f}", na_rep="-"))
 
     print()
-    for warning in coverage_warnings(runs):
-        print("Note:", warning)
+    for note in notes:
+        print("Note:", note)
     if skipped:
         print(f"Note: {skipped} runs with errors were left out.")
 

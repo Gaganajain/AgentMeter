@@ -5,7 +5,7 @@ Run it with:  python -m streamlit run dashboard.py
 import plotly.graph_objects as go
 import streamlit as st
 
-from metrics import (RESULTS, coverage_warnings, load_config, load_runs,
+from metrics import (RESULTS, comparable_runs, load_config, load_runs,
                      make_insight, recommend, summarise)
 
 # Colours that colour-blind people can also tell apart. Each agent keeps its own.
@@ -52,18 +52,17 @@ with st.sidebar:
 
 # Always the same agent order as config.yaml, so colours never change.
 order = [a["name"] for a in config["agents"] if a["name"] in set(runs["agent"])]
-runs = runs[runs["agent"].isin(order)]
+runs, notes = comparable_runs(runs[runs["agent"].isin(order)])
+order = [name for name in order if name in set(runs["agent"])]
 attempts = config["attempts_per_task"]
 table = summarise(runs, rate, attempts).set_index("agent").loc[order].reset_index()
 colors = {a["name"]: AGENT_COLORS[i % 8] for i, a in enumerate(config["agents"])}
 
 # ---------- Headline and cards ----------
 
-warnings = coverage_warnings(runs)
-if warnings:
-    st.warning(f"The experiment is still running. {warnings[0]}")
-else:
-    st.success(f"**{make_insight(table)}**", icon="💡")
+st.success(f"**{make_insight(table)}**", icon="💡")
+for note in notes:
+    st.caption(f"Note: {note}")
 
 best = table.loc[table["true_cost_per_task"].idxmin()]
 fastest = table.loc[table["avg_time_sec"].idxmin()]

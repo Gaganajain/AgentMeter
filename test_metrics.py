@@ -5,7 +5,7 @@ Run it with:  python -m pytest test_metrics.py
 import pandas as pd
 import pytest
 
-from metrics import coverage_warnings, load_runs, make_insight, recommend, summarise
+from metrics import comparable_runs, load_runs, make_insight, recommend, summarise
 
 
 def make_runs(*rows):
@@ -60,14 +60,18 @@ def test_cheap_agent_can_cost_more():
 
 def test_insight_when_the_cheap_agent_really_wins():
     runs = make_runs(("cheap", "t1", True, 1, 5, 60), ("dear", "t1", True, 50, 5, 60))
-    assert "stays the cheapest" in make_insight(summarise(runs, 800, 1))
+    assert make_insight(summarise(runs, 800, 1)) == (
+        "dear costs 50× more per run than cheap, but that did not pay off here: "
+        "it passed 100% of its runs, cheap passed 100%.")
 
 
-def test_uneven_runs_give_a_warning():
-    even = make_runs(("a", "t1", True, 1, 1, 1), ("b", "t1", True, 1, 1, 1))
-    uneven = make_runs(("a", "t1", True, 1, 1, 1), ("b", "t2", True, 1, 1, 1))
-    assert coverage_warnings(even) == []
-    assert len(coverage_warnings(uneven)) == 1
+def test_unfinished_agents_are_left_out():
+    runs = make_runs(("a", "t1", True, 1, 1, 1), ("a", "t2", True, 1, 1, 1),
+                     ("b", "t1", True, 1, 1, 1), ("b", "t2", True, 1, 1, 1),
+                     ("c", "t1", True, 1, 1, 1))
+    kept, notes = comparable_runs(runs)
+    assert set(kept["agent"]) == {"a", "b"}
+    assert notes == ["c is left out: it finished 1 of 2 runs."]
 
 
 def test_loading_a_file(tmp_path):

@@ -9,6 +9,26 @@ the **true cost per task**: API cost plus the cost of fixing failures.
 
 Built for the hackathon track "Cost per task for coding agents".
 
+## Results
+
+<!-- results:start -->
+Measured on 19 December 2026: 13 tasks, three tries each, so 39 runs per agent.
+
+| | Claude Haiku 5.5 | Claude Sonnet 5.5 |
+|---|---|---|
+| Success rate | 100% | 97% |
+| API cost per run | ₹0.41 | ₹4.13 |
+| Average time per run | 28 s | 21 s |
+| **True cost per task** | **₹0.41** | **₹24.64** |
+
+**Sonnet cost 10× more per run, and that did not pay off on these tasks.** Haiku solved
+everything. Sonnet was faster, but failed one of its 39 runs.
+
+Be careful with the ₹24.64: ₹20.51 of it comes from that single failed run, priced at our
+estimate of 60 repair minutes. One failure in 39 can be luck, so we do not claim that Haiku
+is more reliable. The 10× difference in API cost does not depend on that estimate.
+<!-- results:end -->
+
 ## How it works
 
 1. **13 coding tasks** in Python: 4 easy, 5 medium and 4 hard. Each has an
@@ -76,7 +96,7 @@ number of tokens × the price in `config.yaml`.
 - `check_tasks.py` proves that each task can be solved: our own solution passes all
   hidden tests, and the starter code does not.
 - Runs that break for technical reasons, such as an API outage, are not counted.
-- The dashboard names no winner until all agents have done the same runs.
+- Agents that did not finish all runs are left out of the comparison.
 
 ## Limits
 
