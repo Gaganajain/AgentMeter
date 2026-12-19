@@ -1,11 +1,17 @@
 """The AgentMeter dashboard.
 
 Run it with:  python -m streamlit run dashboard.py
+
+The page follows the questions a visitor has, in this order:
+1. Which agent should I use, and what will it cost me?
+2. How do the agents compare?
+3. What were they tested on?
+4. Can I trust these numbers?
 """
 import plotly.graph_objects as go
 import streamlit as st
 
-from metrics import (RESULTS, comparable_runs, load_config, load_runs,
+from metrics import (HERE, RESULTS, comparable_runs, load_config, load_runs,
                      make_insight, recommend, summarise)
 
 # Colours that colour-blind people can also tell apart. Each agent keeps its own.
@@ -14,173 +20,230 @@ AGENT_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600",
 API_COLOR, HUMAN_COLOR = "#6a4ce2", "#f2a600"
 BLUES = ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"]
 INK, GRID = "#191919", "#e6e6e6"
+LEVELS = ["easy", "medium", "hard"]
+
+
+def rupees(amount):
+    """Small amounts need paise, large amounts do not."""
+    return f"₹{amount:,.2f}" if amount < 100 else f"₹{amount:,.0f}"
+
+
+def monthly(amount):
+    """Monthly costs are estimates, so round them to whole rupees from ₹10 up."""
+    return f"₹{amount:,.0f}" if amount >= 10 or amount == 0 else f"₹{amount:,.2f}"
+
+
+def task_title(task_id):
+    """task_04_mini_spreadsheet -> Mini spreadsheet"""
+    title = task_id.split("_", 2)[2].replace("_", " ")
+    return title.capitalize().replace("Lru", "LRU")
 
 
 def show(figure, height):
     """Give every chart the same plain look."""
-    figure.update_layout(height=height, margin=dict(l=10, r=10, t=30, b=10),
+    figure.update_layout(height=height, margin=dict(l=10, r=10, t=50, b=10),
                          plot_bgcolor="white", paper_bgcolor="white",
                          font=dict(color=INK, size=14),
-                         legend=dict(orientation="h", y=1.12, x=0, traceorder="normal"))
-    figure.update_xaxes(gridcolor=GRID, zeroline=False, automargin=True, title_standoff=12)
-    figure.update_yaxes(gridcolor=GRID, zeroline=False, automargin=True, title_standoff=12)
+                         legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0,
+                                     traceorder="normal"))
+    figure.update_xaxes(gridcolor=GRID, zeroline=False, automargin=True,
+                        title_standoff=12, fixedrange=True)
+    figure.update_yaxes(gridcolor=GRID, zeroline=False, automargin=True,
+                        title_standoff=12, fixedrange=True)
     st.plotly_chart(figure, theme=None, config={"displayModeBar": False})
 
 
 # ---------- Load the data ----------
 
-st.set_page_config(page_title="AgentMeter", page_icon="⏱️", layout="wide")
+st.set_page_config(page_title="AgentMeter", page_icon="⏱️", layout="centered")
 st.title("AgentMeter")
-st.caption("What does it really cost to get a coding task done?")
+st.markdown("Find the AI coding agent that gets your work done for the least money, "
+            "**including the time your team spends fixing its mistakes**.")
 
 if not RESULTS.exists():
     st.info("No results yet. Run `python runner.py` first.")
     st.stop()
 config = load_config()
-runs = load_runs()
-if runs.empty:
+all_runs = load_runs()
+if all_runs.empty:
     st.info("There are no finished runs yet.")
     st.stop()
 
-with st.sidebar:
-    st.header("Settings")
-    rate = st.slider("Developer cost (₹ per hour)", 0, 3000,
-                     config["developer_hourly_rate_inr"], step=50,
-                     help="Used for the time a person needs to fix a failed task.")
-    st.caption("Move this to see how the ranking changes when human time is "
-               "cheaper or more expensive.")
-
-# Always the same agent order as config.yaml, so colours never change.
-order = [a["name"] for a in config["agents"] if a["name"] in set(runs["agent"])]
-runs, notes = comparable_runs(runs[runs["agent"].isin(order)])
-order = [name for name in order if name in set(runs["agent"])]
+# Show full names. Keep the order of config.yaml, so colours never change.
+names = {a["name"]: a.get("label", a["name"]) for a in config["agents"]}
+colors = {label: AGENT_COLORS[i % 8] for i, label in enumerate(names.values())}
+all_runs = all_runs[all_runs["agent"].isin(names)]
+all_runs["agent"] = all_runs["agent"].map(names)
+all_runs, notes = comparable_runs(all_runs)
+order = [label for label in names.values() if label in set(all_runs["agent"])]
 attempts = config["attempts_per_task"]
+
+# ---------- 1. Which agent should I use? ----------
+
+st.subheader("Tell us about your work")
+left, right = st.columns(2, gap="medium")
+options = ["Any"] + [d.capitalize() for d in LEVELS if d in set(all_runs["difficulty"])]
+level = left.segmented_control("How hard are your coding tasks?", options,
+                               default="Any") or "Any"
+per_month = right.number_input("How many tasks a month?", min_value=1, value=100, step=10)
+rate = left.slider("What does an hour of a developer's time cost you? (₹)", 0, 3000,
+                   config["developer_hourly_rate_inr"], step=50,
+                   help="When an agent fails, a person has to fix the work. "
+                        "This sets the price of that time.")
+budget = right.number_input("Most you would pay an AI per task (₹, optional)",
+                            min_value=0.0, value=None, step=1.0, placeholder="No limit",
+                            help="Counts only what the AI company charges you.")
+
+runs = all_runs if level == "Any" else all_runs[all_runs["difficulty"] == level.lower()]
 table = summarise(runs, rate, attempts).set_index("agent").loc[order].reset_index()
-colors = {a["name"]: AGENT_COLORS[i % 8] for i, a in enumerate(config["agents"])}
+table["passed"] = (table["success_rate"] * table["runs"] / 100).round().astype(int)
+table["human_per_task"] = table["human_fix_cost"] / table["runs"]
 
-# ---------- Headline and cards ----------
-
-st.success(f"**{make_insight(table)}**", icon="💡")
-for note in notes:
-    st.caption(f"Note: {note}")
-
-best = table.loc[table["true_cost_per_task"].idxmin()]
-fastest = table.loc[table["avg_time_sec"].idxmin()]
-reliable = table.sort_values(["success_rate", "consistency", "true_cost_per_task"],
-                             ascending=[False, False, True]).iloc[0]
-cards = st.columns(4)
-cards[0].metric("Best value", best["agent"], border=True,
-                help="Lowest true cost per task: API cost plus human fix cost.")
-cards[0].caption(f"₹{best['true_cost_per_task']:,.2f} true cost per task")
-if table["cost_per_success"].notna().any():
-    cheapest = table.loc[table["cost_per_success"].idxmin()]
-    cards[1].metric("Cheapest per success", cheapest["agent"], border=True,
-                    help="API cost only, divided by the number of successful runs.")
-    cards[1].caption(f"₹{cheapest['cost_per_success']:,.2f} API cost per success")
-cards[2].metric("Most reliable", reliable["agent"], border=True,
-                help="Highest success rate.")
-cards[2].caption(f"{reliable['success_rate']:.0f}% of runs passed")
-cards[3].metric("Fastest", fastest["agent"], border=True, help="Shortest average run.")
-cards[3].caption(f"{fastest['avg_time_sec']:.0f} seconds per run")
-
-# ---------- Which agent should I use? ----------
-
-st.subheader("Which agent should I use?")
-left, right = st.columns([1, 2], gap="large")
-levels = [d for d in ("easy", "medium", "hard") if d in set(runs["difficulty"])]
-difficulty = left.selectbox("How hard is your task?", levels, index=len(levels) - 1)
-budget = left.number_input("API budget per task (₹)", min_value=0.0, value=20.0, step=1.0)
-choice, reason = recommend(
-    summarise(runs[runs["difficulty"] == difficulty], rate, attempts), budget)
+choice, reason = recommend(table, float("inf") if budget is None else budget)
 if choice:
-    right.success(f"### Use {choice}\n{reason}")
+    best = table.set_index("agent").loc[choice]
+    text = (f"### Use {choice}\nExpect to pay about "
+            f"**{monthly(best['true_cost_per_task'] * per_month)} a month** for "
+            f"{per_month:,} tasks, fixes included.")
+    others = table[(table["agent"] != choice)
+                   & (table["true_cost_per_task"] > best["true_cost_per_task"])]
+    if len(others):
+        other = others.loc[others["true_cost_per_task"].idxmin()]
+        saved = (other["true_cost_per_task"] - best["true_cost_per_task"]) * per_month
+        text += f" That is about {monthly(saved)} less than {other['agent']}."
+    st.success(text)
 else:
-    right.warning(reason)
+    st.warning(reason)
 
-# ---------- Leaderboard ----------
+for start in range(0, len(table), 3):
+    for column, (_, row) in zip(st.columns(min(len(table), 3)),
+                                table.iloc[start:start + 3].iterrows()):
+        with column.container(border=True):
+            st.metric(row["agent"], f"{monthly(row['true_cost_per_task'] * per_month)} / month")
+            st.markdown(
+                f"- **{row['passed']} of {row['runs']}** test runs passed\n"
+                f"- **{row['avg_time_sec']:.0f} seconds** per task\n"
+                f"- {monthly(row['avg_api_cost'] * per_month)} to the AI company\n"
+                f"- {monthly(row['human_per_task'] * per_month)} of your team's time")
 
-st.subheader("Leaderboard")
-money = st.column_config.NumberColumn
-st.dataframe(
-    table.sort_values("true_cost_per_task"), hide_index=True,
-    column_order=["agent", "true_cost_per_task", "success_rate", "avg_api_cost",
-                  "cost_per_success", "avg_time_sec", "consistency", "human_fix_cost",
-                  "wasted_spend", "runs"],
-    column_config={
-        "agent": "Agent",
-        "runs": "Runs",
-        "success_rate": money("Success rate", format="%.0f%%"),
-        "avg_api_cost": money("API cost per run", format="₹%.2f"),
-        "avg_time_sec": money("Time per run", format="%.0f s"),
-        "cost_per_success": money("API cost per success", format="₹%.2f"),
-        "wasted_spend": money("Wasted API spend", format="₹%.2f",
-                              help="API money spent on runs that failed."),
-        "human_fix_cost": money("Human fix cost", format="₹%.0f",
-                                help="Estimated cost of a person fixing all failed runs."),
-        "true_cost_per_task": money("True cost per task", format="₹%.2f",
-                                    help="(API cost + human fix cost) ÷ number of runs."),
-        "consistency": money("Consistency", format="%.0f%%",
-                             help="Share of tasks that passed on every attempt."),
-    })
-st.caption("Click a column name to sort.")
+failures = table["runs"] - table["passed"]
+gap = int(failures.max() - failures.min())
+if 0 < gap <= 2:
+    st.caption(f"⚠️ The agents are only {gap} failed run{'s' if gap > 1 else ''} apart, which "
+               "can be luck. The AI price is measured. The cost of your team's time is a "
+               "rough estimate.")
 
-# ---------- Charts ----------
+# ---------- The details, for those who want them ----------
 
-left, right = st.columns(2, gap="large")
-with left:
-    st.subheader("Price against success")
+compare, tested, trust = st.tabs(["Compare agents", "What they were tested on",
+                                  "How we measured"])
+
+with compare:
+    st.markdown(f"**{make_insight(table)}**")
+
+    st.markdown("##### What one task really costs")
+    figure = go.Figure()
+    for name, values, color in (("AI price", table["avg_api_cost"], API_COLOR),
+                                ("Your team fixing failures", table["human_per_task"],
+                                 HUMAN_COLOR)):
+        figure.add_bar(y=table["agent"], x=values, name=name, width=0.5, orientation="h",
+                       marker=dict(color=color, line=dict(width=2, color="white")),
+                       hovertemplate=f"<b>%{{y}}</b><br>{name}: ₹%{{x:,.2f}} per task"
+                                     "<extra></extra>")
+    figure.add_scatter(y=table["agent"], x=table["true_cost_per_task"], mode="text",
+                       text=[f" {rupees(v)}" for v in table["true_cost_per_task"]],
+                       textposition="middle right", showlegend=False, hoverinfo="skip")
+    figure.update_layout(barmode="stack")
+    figure.update_yaxes(autorange="reversed", showgrid=False)
+    figure.update_xaxes(title="₹ per task", nticks=6,
+                        range=[0, max(table["true_cost_per_task"].max() * 1.25, 0.01)])
+    show(figure, 150 + 60 * len(table))
+
+    st.markdown("##### Does a higher price buy better results?")
     figure = go.Figure()
     for _, row in table.iterrows():
         figure.add_scatter(
             x=[row["avg_api_cost"]], y=[row["success_rate"]], name=row["agent"],
             mode="markers+text", text=[row["agent"]], textposition="bottom center",
             marker=dict(size=18, color=colors[row["agent"]], line=dict(width=2, color="white")),
-            hovertemplate=f"<b>{row['agent']}</b><br>₹%{{x:.2f}} per run<br>"
+            hovertemplate=f"<b>{row['agent']}</b><br>₹%{{x:.2f}} per task<br>"
                           "%{y:.0f}% passed<extra></extra>")
-    figure.update_xaxes(title="API cost per run (₹)", rangemode="tozero",
-                        range=[0, table["avg_api_cost"].max() * 1.15])
-    figure.update_yaxes(title="Success rate (%)", range=[0, 108])
+    widest = table["avg_api_cost"].max()
+    figure.update_xaxes(title="AI price per task (₹)", nticks=6,
+                        range=[-widest * 0.25, widest * 1.3], tick0=0)
+    figure.update_yaxes(title="Test runs passed (%)", range=[0, 108])
     figure.update_layout(showlegend=False)
-    show(figure, 380)
+    show(figure, 340)
     st.caption("Top left is best: cheap and successful.")
 
-with right:
-    st.subheader("Where the money goes")
-    per_run_human = table["human_fix_cost"] / table["runs"]
-    figure = go.Figure()
-    for name, values, color in (("API cost", table["avg_api_cost"], API_COLOR),
-                                ("Human fix cost", per_run_human, HUMAN_COLOR)):
-        figure.add_bar(x=table["agent"], y=values, name=name, width=0.45,
-                       marker=dict(color=color, line=dict(width=2, color="white")),
-                       hovertemplate=f"<b>%{{x}}</b><br>{name}: ₹%{{y:,.2f}} per task"
-                                     "<extra></extra>")
-    figure.add_scatter(x=table["agent"], y=table["true_cost_per_task"], mode="text",
-                       text=[f"₹{v:,.2f}" for v in table["true_cost_per_task"]],
-                       textposition="top center", showlegend=False, hoverinfo="skip")
-    figure.update_layout(barmode="stack")
-    figure.update_yaxes(title="₹ per task", rangemode="tozero",
-                        range=[0, max(table["true_cost_per_task"].max() * 1.15, 0.01)])
-    show(figure, 380)
-    st.caption("Average per task. The number on top is the true cost.")
+    st.markdown("##### All numbers")
+    number = st.column_config.NumberColumn
+    st.dataframe(
+        table.sort_values("true_cost_per_task"), hide_index=True,
+        column_order=["agent", "true_cost_per_task", "success_rate", "avg_api_cost",
+                      "cost_per_success", "avg_time_sec", "consistency", "wasted_spend"],
+        column_config={
+            "agent": st.column_config.TextColumn("Agent", pinned=True),
+            "true_cost_per_task": number("True cost", format="₹%.2f",
+                                         help="AI price plus your team's fixing time, per task."),
+            "success_rate": number("Passed", format="%.0f%%",
+                                   help="Share of test runs that passed every hidden test."),
+            "avg_api_cost": number("AI price", format="₹%.2f",
+                                   help="What the AI company charges per task."),
+            "cost_per_success": number("AI price per success", format="₹%.2f",
+                                       help="Total AI price divided by the runs that passed."),
+            "avg_time_sec": number("Time", format="%.0f s", help="Average time per task."),
+            "consistency": number("Consistency", format="%.0f%%",
+                                  help="Share of tasks that passed on every try."),
+            "wasted_spend": number("Wasted", format="₹%.2f",
+                                   help="AI money spent on runs that failed, in total."),
+        })
 
-st.subheader("Which tasks did each agent solve?")
-passed = runs.pivot_table(index="task_id", columns="agent", values="success", aggfunc="sum")
-done = runs.pivot_table(index="task_id", columns="agent", values="success", aggfunc="count")
-level = runs.drop_duplicates("task_id").set_index("task_id")["difficulty"]
-tasks = sorted(passed.index, key=lambda t: (["easy", "medium", "hard"].index(level[t]), t))
-passed, done = passed.loc[tasks, order], done.loc[tasks, order]
-labels = [f"{t.split('_', 2)[2].replace('_', ' ')} ({level[t]})" for t in tasks]
-rates = passed / done * 100
-figure = go.Figure(go.Heatmap(
-    z=rates.values, x=order, y=labels, zmin=0, zmax=100, colorscale=BLUES, xgap=2, ygap=2,
-    text=[[f"{int(p)} of {int(d)}" if d == d else "" for p, d in zip(*pair)]
-          for pair in zip(passed.values, done.values)],
-    texttemplate="%{text}", colorbar=dict(title="Passed", ticksuffix="%"),
-    hovertemplate="<b>%{x}</b><br>%{y}<br>%{text} runs passed<extra></extra>"))
-figure.update_yaxes(autorange="reversed", showgrid=False)
-figure.update_xaxes(side="top", showgrid=False)
-show(figure, 90 + 34 * len(tasks))
+with tested:
+    level_of = all_runs.drop_duplicates("task_id").set_index("task_id")["difficulty"]
+    tasks = sorted(level_of.index, key=lambda t: (LEVELS.index(level_of[t]), t))
 
-st.caption(
-    f"Based on {len(runs)} runs of {runs['task_id'].nunique()} small Python tasks. "
-    "Human fix times are estimates. API cost is from OpenRouter's bill, or tokens × list price for Claude models.")
+    st.markdown("##### Read a task")
+    task = st.selectbox("Pick a task to see what the agents were asked to do", tasks,
+                        format_func=lambda t: f"{task_title(t)} ({level_of[t]})")
+    with st.container(border=True, height=320):
+        text = (HERE / "tasks" / task / "task.md").read_text(encoding="utf-8")
+        st.markdown("####" + text if text.startswith("# ") else text)  # smaller title
+
+    st.markdown(f"##### Who solved what (out of {attempts} tries)")
+    grid = all_runs.pivot_table(index="task_id", columns="agent", values="success",
+                                aggfunc=["sum", "count"])
+    passed, done = grid["sum"].loc[tasks, order], grid["count"].loc[tasks, order]
+    figure = go.Figure(go.Heatmap(
+        z=(passed / done * 100).values, x=order,
+        y=[f"{task_title(t)} ({level_of[t]})" for t in tasks],
+        zmin=0, zmax=100, colorscale=BLUES, xgap=2, ygap=2, showscale=False,
+        text=[[f"{int(p)} of {int(d)}" for p, d in zip(*pair)]
+              for pair in zip(passed.values, done.values)],
+        texttemplate="%{text}",
+        hovertemplate="<b>%{x}</b><br>%{y}<br>%{text} runs passed<extra></extra>"))
+    figure.update_yaxes(autorange="reversed", showgrid=False)
+    figure.update_xaxes(side="top", showgrid=False)
+    show(figure, 90 + 34 * len(tasks))
+    st.caption("This table always shows all tasks. Darker means more tries passed.")
+
+with trust:
+    st.markdown(f"""
+1. **Same exam for everyone.** Each agent got the same {len(tasks)} small Python tasks, the
+   same instructions and the same limits.
+2. **{attempts} tries per task.** An AI can give a different answer each time, so one try
+   says little.
+3. **Hidden tests decide.** The agent never sees them. One failed test means the run failed.
+4. **Failures cost money.** We add the time a person needs to repair a failed run.
+
+> **True cost per task = (AI price + cost of fixing failures) ÷ number of runs**
+
+##### Keep in mind
+- **Repair times are our estimates**, from 10 minutes for an easy task to 60 for a hard one.
+- This is a **small test**: {len(all_runs)} runs on small Python tasks. Your own code may
+  give other results.
+- Monthly costs assume that your tasks are like ours.
+- AI prices are the tokens used × list price, at ₹{config['usd_to_inr']} per US dollar.
+""")
+    for note in notes:
+        st.markdown(f"- {note}")
