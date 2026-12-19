@@ -1,0 +1,7 @@
+{
+  "id": "task_06_recurring_bookings",
+  "title": "Repeating room bookings",
+  "difficulty": "hard",
+  "est_human_fix_minutes": 60,
+  "tests_total": 18
+}

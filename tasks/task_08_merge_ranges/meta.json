@@ -1,0 +1,7 @@
+{
+  "id": "task_08_merge_ranges",
+  "title": "Merge number ranges",
+  "difficulty": "easy",
+  "est_human_fix_minutes": 10,
+  "tests_total": 9
+}
