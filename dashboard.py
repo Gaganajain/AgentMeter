@@ -10,12 +10,13 @@ from base64 import b64encode
 from datetime import date
 from html import escape
 
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from advisor import AdvisorError, make_plan
 from metrics import (HERE, RESULTS, comparable_runs, likely_accuracy, load_config, load_runs,
-                     make_insight, plan_costs, recommend, summarise)
+                     make_insight, plan_costs, price_only_costs, recommend, summarise)
 from stage import entrance, room, screens
 
 # Colours that colour-blind people can also tell apart. Each agent keeps its own.
@@ -40,6 +41,9 @@ IDEAS = {
 }
 
 STEPS = {"idea": "Your idea", "answer": "Your answer", "pros": "Pros and cons", "plan": "Build plan"}
+
+# Where the back arrow goes from each screen
+BACK = {"room": "enter", "idea": "room", "answer": "idea", "pros": "answer", "plan": "pros"}
 
 # What matters most -> the column that decides, and whether more is better
 GOALS = {"Low cost": ("true_cost", False), "Speed": ("minutes", False),
@@ -205,69 +209,86 @@ def race(runs, order):
   finished. A red ring is a task that failed at least once.</p></div>"""
 
 
-def pros_and_cons_for(agent, plan, costs, runs):
-    """Good points, weak points and a tip for one agent, for this idea, from our own results."""
+def list_parts(parts):
+    names = [part["name"] for part in parts]
+    if len(names) > 3:
+        names = names[:2] + [f"{len(names) - 2} more parts"]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def pros_and_cons_for(agent, plan, costs, runs, best):
+    """Good points, weak points and a tip for one agent. Only about the idea, part by part."""
     costs = costs.set_index("agent")
-    me, others = costs.loc[agent], costs.drop(agent)
+    me = costs.loc[agent]
+    price = monthly(me["ai_price"])
+    if not me["tested"]:
+        best_price = costs.loc[best, "ai_price"]
+        compared = f"Building this would cost about {price} in AI fees, {monthly(best_price)} with {best}."
+        hardest = sorted(plan["parts"], key=lambda part: -LEVELS.index(part["level"]))[:3]
+        unknown = f"We have not tested it, so we can't say how well it builds {list_parts(hardest)}."
+        if me["ai_price"] < best_price:
+            return [compared], [unknown], ["you can try it on one part first and check the result"]
+        return [], [compared, unknown], []
+
+    others = costs[costs["tested"]].drop(agent)
     good, bad, pick = [], [], []
+    cheaper = others.empty or me["ai_price"] < others["ai_price"].min()
     if others.empty:
-        return good, bad, pick
-    mine = runs[runs["agent"] == agent]
-    cheapest, fastest = others["ai_price"].idxmin(), others["minutes"].idxmin()
-    price, other_price = me["ai_price"], others.loc[cheapest, "ai_price"]
-    cheaper = price < other_price
-    (good if cheaper else bad).append(
-        f"The AI work for this build costs about {monthly(price)}, against "
-        f"{monthly(other_price)} with {cheapest}.")
+        good.append(f"Building this costs about {price} in AI fees.")
+    else:
+        cheapest = others["ai_price"].idxmin()
+        (good if cheaper else bad).append(
+            f"Building this costs about {price} in AI fees, "
+            f"{monthly(others.loc[cheapest, 'ai_price'])} with {cheapest}.")
     if cheaper:
         pick.append("you want to keep your first version cheap")
 
-    passed_tests = []
-    for test in dict.fromkeys(part["similar"] for part in plan["parts"] if part.get("similar")):
-        tries = mine.loc[mine["task_id"] == test, "success"].astype(bool)
-        if len(tries) and tries.all():
-            passed_tests.append(task_title(test))
-        elif len(tries):
-            parts = " and ".join(p["name"] for p in plan["parts"] if p.get("similar") == test)
-            bad.append(f"Failed {(~tries).sum()} of {len(tries)} tries at {task_title(test)}, our "
-                       f"closest test to: {parts}.")
-    if passed_tests:
-        good.append(f"Passed every try at our tests most like your idea: {', '.join(passed_tests)}.")
+    mine = runs[runs["agent"] == agent]
+    solved = mine.groupby("task_id")["success"].all()
+    proven = [p for p in plan["parts"] if p.get("similar") and solved.get(p["similar"], False)]
+    failed = [p for p in plan["parts"] if p.get("similar") and not solved.get(p["similar"], True)]
+    new = [p for p in plan["parts"] if not p.get("similar")]
+    if proven:
+        good.append(f"Ready for {list_parts(proven)}: it got every similar task right in our tests.")
+    if failed:
+        bad.append(f"Check its work on {list_parts(failed)}: it got a similar task wrong in our tests.")
+    hard = [p for p in plan["parts"] if p["level"] == "hard" and p not in failed]
+    tries = mine.loc[mine["difficulty"] == "hard", "success"].astype(bool)
+    if hard and not tries.all():
+        bad.append(f"Can slip on your hardest work, {list_parts(hard)}: it failed "
+                   f"{(~tries).sum()} of {len(tries)} hard tries in our tests.")
+    if new:
+        bad.append(f"No proof yet for {list_parts(new)}: we tested nothing similar.")
 
-    hard_parts = [part for part in plan["parts"] if part["level"] == "hard"]
-    known = ", ".join(part["name"] for part in hard_parts if part.get("similar"))
-    unknown = ", ".join(part["name"] for part in hard_parts if not part.get("similar"))
-    hard = mine.loc[mine["difficulty"] == "hard", "success"].astype(bool)
-    if known and len(hard) and hard.all():
-        good.append(f"Passed all {len(hard)} hard test runs, a good sign for: {known}.")
-    elif known and len(hard):
-        bad.append(f"Failed {(~hard).sum()} of {len(hard)} hard test runs, so have a person check: "
-                   f"{known}.")
-    if unknown:
-        bad.append(f"Not proven on your hardest parts: {unknown}. We have no similar test.")
-
-    gap = round(others.loc[fastest, "minutes"]) - round(me["minutes"])  # as shown above
-    if gap > 0:
-        good.append(f"Done about {duration(gap)} sooner than {fastest}.")
-        if not cheaper:
-            extra = monthly(round(price) - round(other_price))
-            pick.append(f"saving about {duration(gap)} is worth {extra} more")
-    elif gap < 0:
-        bad.append(f"Takes about {duration(-gap)} longer than {fastest}.")
+    if len(others):
+        fastest = others["minutes"].idxmin()
+        gap = round(others.loc[fastest, "minutes"]) - round(me["minutes"])  # as shown in the chart
+        if gap > 0:
+            good.append(f"Finishes your build about {duration(gap)} sooner than {fastest}.")
+            if not cheaper:
+                extra = monthly(round(me["ai_price"]) - round(others["ai_price"].min()))
+                pick.append(f"saving about {duration(gap)} is worth {extra} more")
+        elif gap < 0:
+            bad.append(f"Needs about {duration(-gap)} longer for your build than {fastest}.")
     return good, bad, pick
 
 
-def pros_cards(agents, points_for):
+def agent_name(agent, tested):
+    return (f'<span class="agent">{escape(agent)} '
+            f'<small>({"tested" if tested else "not tested"})</small></span>')
+
+
+def pros_cards(costs, points_for):
     """Pros and cons side by side. points_for(agent) gives good points, weak points and tips."""
     cards = ""
-    for agent in agents:
+    for agent, tested in zip(costs["agent"], costs["tested"]):
         good, bad, pick = points_for(agent)
         lists = "".join(
             f"<h3>{title}</h3><ul class='{kind}'>"
             f"{''.join(f'<li>{escape(point)}</li>' for point in points)}</ul>"
             for title, kind, points in (("Pros", "good", good), ("Cons", "bad", bad)) if points)
         tip = f"<p><b>Pick it if</b> {escape(' or '.join(pick))}.</p>" if pick else ""
-        cards += f'<div class="option"><span class="agent">{escape(agent)}</span>{lists}{tip}</div>'
+        cards += f'<div class="option">{agent_name(agent, tested)}{lists}{tip}</div>'
     return f'<div class="options proscons">{cards}</div>'
 
 
@@ -298,14 +319,6 @@ def open_step(step):
     st.session_state.step = step
 
 
-def buttons(back, forward=None, label=None):
-    """Back and next, always in the same place."""
-    with st.container(horizontal=True, key="nav"):
-        st.button("Back", on_click=open_step, args=[back])
-        if forward:
-            st.button(label, type="primary", on_click=open_step, args=[forward])
-
-
 def progress(step):
     """The line at the top that shows how far you are."""
     keys = list(STEPS)
@@ -316,45 +329,63 @@ def progress(step):
 <div class="line"><b style="width:{(now + 1) * 25}%"></b></div></div>""")
 
 
-def pick_best(costs, goal):
-    column, more_is_better = GOALS[goal]
-    ranked = costs.sort_values([column, "true_cost"], ascending=[not more_is_better, True])
-    return ranked.iloc[0]
+def pick_best(costs, goals):
+    """The tested agent with the best balance over all chosen goals.
+
+    For each goal we ask: how many times worse than the winner? The smallest product wins.
+    """
+    tested = costs[costs["tested"]]
+    score = pd.Series(1.0, index=tested.index)
+    for goal in goals:
+        column, more_is_better = GOALS[goal]
+        values = tested[column]
+        score *= values.max() / values if more_is_better else values / values.min()
+    return tested.loc[pd.DataFrame({"score": score, "cost": tested["true_cost"]})
+                      .sort_values(["score", "cost"]).index[0]]
 
 
 def bars(costs, overall, view, best):
-    """One chart, four questions. Every row is one agent."""
-    html = ""
-    for _, row in costs.iterrows():
-        agent, tested = row["agent"], overall.loc[row["agent"]]
+    """One chart, four questions. Every row is one agent. The legend is part of the chart."""
+    html, legend = "", []
+    total = costs["true_cost"].fillna(costs["ai_price"])
+    size = max(1, round(100 / costs["per_task"].min() / 250))  # tasks per dot
+    for i, row in costs.iterrows():
+        agent, kind = row["agent"], "" if row["tested"] else "guess"
         if view == "Cost of your build":
-            most = costs["true_cost"].max() or 1
-            fixing = row["true_cost"] - row["ai_price"]
-            value = monthly(row["true_cost"])
-            note = f"{monthly(row['ai_price'])} for the AI, {monthly(fixing)} for fixing its mistakes"
-            chart = (f'<div class="track"><b style="width:{row["ai_price"] / most * 100:.1f}%"></b>'
-                     f'<b class="fix" style="width:{fixing / most * 100:.1f}%"></b></div>')
+            legend = [("", "AI price"), ("fix", "Developer fixing its mistakes (estimate)")]
+            value, chart = monthly(total[i]), ""
+            for css, amount in ((kind, row["ai_price"]), ("fix", total[i] - row["ai_price"])):
+                width = amount / total.max() * 100
+                text = monthly(amount) if width > 12 and total[i] > row["ai_price"] else ""
+                chart += f'<b class="{css}" style="width:{width:.1f}%">{text}</b>'
+            chart = f'<div class="track">{chart}</div>'
         elif view == "What ₹100 buys":
-            tasks = int(100 / tested["avg_api_cost"])
-            most = int(100 / overall.loc[costs["agent"], "avg_api_cost"].min())
-            size = max(1, round(most / 250))  # tasks per dot, so the chart never gets too big
-            value = f"{tasks} tasks"
-            note = f"{rupees(tested['avg_api_cost'])} per task"
-            chart = f'<div class="dots">{"<i></i>" * max(1, round(tasks / size))}</div>'
+            legend = [("dot", f"{size} small coding task{'s' if size > 1 else ''}")]
+            tasks = int(100 / row["per_task"])
+            value = f"{tasks:,} tasks"
+            chart = f'<div class="dots {kind}">{"<i></i>" * max(1, round(tasks / size))}</div>'
+        elif not row["tested"]:
+            value, chart = "Not tested", '<div class="track empty"></div>'
         elif view == "Time":
-            most = costs["minutes"].max()
-            value, note = duration(row["minutes"]), f"{tested['avg_time_sec']:.0f} seconds per task"
-            chart = f'<div class="track"><b style="width:{row["minutes"] / most * 100:.1f}%"></b></div>'
+            legend = [("", "AI working time for your build")]
+            value = duration(row["minutes"])
+            chart = (f'<div class="track"><b style="width:'
+                     f'{row["minutes"] / costs["minutes"].max() * 100:.1f}%"></b></div>')
         else:
-            low, high = likely_accuracy(tested["passed"], tested["runs"])
+            legend = [("", "Likely range from our tests. Your own code can differ.")]
+            low, high = likely_accuracy(*overall.loc[agent, ["passed", "runs"]])
             value = f"{low:.0f}% to {high:.0f}%"
-            note = f"passed {tested['passed']:.0f} of {tested['runs']:.0f} test runs"
-            chart = (f'<div class="track"><b class="range" style="margin-left:{low:.1f}%;'
+            chart = (f'<div class="track"><b style="margin-left:{low:.1f}%;'
                      f'width:{high - low:.1f}%"></b></div>')
         flag = '<span class="flag">Best fit</span>' if agent == best else ""
-        html += f"""<div class="bar-row"><div class="who"><span class="agent">{escape(agent)}</span>{flag}</div>
-<div class="value">{value}</div>{chart}<p>{note}</p></div>"""
-    return f'<div class="chart">{html}</div>'
+        html += f"""<div class="bar-row"><div class="who">{agent_name(agent, row["tested"])}{flag}</div>
+<div class="value">{value}</div>{chart}</div>"""
+    if not costs["tested"].all():
+        legend.append(("guess", "AI price only, estimated (not tested)")
+                      if view in ("Cost of your build", "What ₹100 buys") else
+                      ("empty", "Not tested by us"))
+    keys = "".join(f'<li><i class="{css}"></i>{text}</li>' for css, text in legend)
+    return f'<div class="chart"><ul class="legend">{keys}</ul>{html}</div>'
 
 
 def plan_text(plan, costs, best):
@@ -362,8 +393,9 @@ def plan_text(plan, costs, best):
     lines = [f"# {plan['summary']}", "", f"Suggested AI: {best}", ""]
     lines += [f"- {p['name']}: {p['tasks']} {p['level']} tasks. {p['why']}" for p in plan["parts"]]
     lines += ["", f"Check carefully: {plan['watch_out']}", ""]
-    lines += [f"{row['agent']}: {monthly(row['ai_price'])} AI price, {monthly(row['true_cost'])} "
-              "with fixes" for _, row in costs.iterrows()]
+    lines += [f"{row['agent']}: {monthly(row['ai_price'])} AI price" + (
+                  f", {monthly(row['true_cost'])} with fixes" if row["tested"] else " (not tested)")
+              for _, row in costs.iterrows()]
     return "\n".join(lines + ["", "Estimates by AgentMeter, based on small test tasks."])
 
 
@@ -415,10 +447,17 @@ attempts = config["attempts_per_task"]
 
 # ---------- The screens ----------
 
+more_ais = config.get("price_only", [])
+
 # Keep the answers while their input fields are not on screen
-for key, default in (("idea", ""), ("picks", order), ("goal", "Low cost")):
+for key, default in (("idea", ""), ("picks", order), ("goals", ["Low cost"])):
     st.session_state[key] = st.session_state.get(key, default)
 step = st.session_state.setdefault("step", "enter")
+
+if step != "enter":  # the back arrow stays in the top left corner
+    target = BACK.get(step) or ("plan" if st.session_state.get("planned") else "enter")
+    with st.container(key="back"):
+        st.button("Back", icon=":material/arrow_back:", on_click=open_step, args=[target])
 
 if step in ("enter", "room"):
     content = screens(all_runs, task_title)
@@ -441,17 +480,21 @@ if step == "idea":
         st.pills("Try an example", list(IDEAS), key="idea_example", on_change=use_idea)
         st.text_area("Your idea, in your own words", key="idea", max_chars=2000, height=110,
                      placeholder="Who is it for, and what should they be able to do?")
-        left, right = st.columns(2)
-        left.pills("Which AIs should we compare?", order, selection_mode="multi", key="picks")
-        right.segmented_control("What matters most to you?", list(GOALS), key="goal")
+        st.pills("Which AIs should we compare?", order + [m["label"] for m in more_ais],
+                 selection_mode="multi", key="picks",
+                 format_func=lambda name: f"{name} ({'tested' if name in order else 'not tested'})",
+                 help="Not tested: we only estimate its cost from the list price.")
+        st.pills("What matters most to you? Pick one or more", list(GOALS),
+                 selection_mode="multi", key="goals")
         with st.container(horizontal=True, key="nav"):
-            st.button("Back", on_click=open_step, args=["room"])
             asked = st.button("Show my answer", type="primary")
         idea = st.session_state.idea.strip()
         if asked and not idea:
             st.warning("Write a sentence about your idea first, or pick an example.")
-        elif asked and not st.session_state.picks:
-            st.warning("Pick at least one AI.")
+        elif asked and not set(st.session_state.picks) & set(order):
+            st.warning(f"Pick at least one AI we have tested: {' or '.join(order)}.")
+        elif asked and not st.session_state.goals:
+            st.warning("Pick at least one thing that matters to you.")
         elif asked:
             try:
                 if st.session_state.get("planned") != idea:  # the same idea needs no new plan
@@ -469,14 +512,17 @@ if step == "idea":
     st.stop()
 
 if step in STEPS:
-    plan, goal = st.session_state.plan, st.session_state.goal or "Low cost"
+    plan, goals = st.session_state.plan, st.session_state.goals or ["Low cost"]
     rate = config["developer_hourly_rate_inr"]
     by_level = summarise(all_runs, rate, attempts, by=("agent", "difficulty"))
     overall = summarise(all_runs, rate, attempts).set_index("agent").loc[order]
     overall["passed"] = (overall["success_rate"] * overall["runs"] / 100).round().astype(int)
-    all_costs = plan_costs(plan["parts"], by_level)
+    tested_costs = plan_costs(plan["parts"], by_level).assign(tested=True)
+    tested_costs["per_task"] = tested_costs["agent"].map(overall["avg_api_cost"])
+    all_costs = pd.concat([tested_costs, price_only_costs(plan["parts"], all_runs, more_ais,
+                                                          config["usd_to_inr"])], ignore_index=True)
     costs = all_costs[all_costs["agent"].isin(st.session_state.picks)]
-    best = pick_best(costs, goal)
+    best = pick_best(costs, goals)
 
 if step == "answer":
     with st.container(key="screen_answer"):
@@ -485,9 +531,14 @@ if step == "answer":
                "Speed": f"About <b>{duration(best['minutes'])}</b> of AI working time for your "
                         "first version.",
                "Fewest mistakes": "It passed the most test runs at the difficulty of your idea."}
+        text = why[goals[0]]
+        if len(goals) > 1:
+            winners = ", ".join(f"{goal.lower()}: <b>{escape(pick_best(costs, [goal])['agent'])}</b>"
+                                for goal in goals)
+            text = f"The best balance of what matters to you. Winner for {winners}."
         st.html(f"""<h1 class="title">Use {escape(best['agent'])}</h1>
-<p class="lead">{why[goal]} We count {best['tasks']} small coding tasks.</p>""")
-        top = pick_best(all_costs, goal)["agent"]
+<p class="lead">{text} We count {best['tasks']} small coding tasks.</p>""")
+        top = pick_best(all_costs, goals)["agent"]
         if top not in list(costs["agent"]):
             st.info(f"{top}, which you left out, does better on this.")
         untested = sum(p["tasks"] for p in plan["parts"] if not p.get("similar"))
@@ -497,40 +548,38 @@ if step == "answer":
                                                 "Accuracy"], default="Cost of your build",
                                     label_visibility="collapsed") or "Cost of your build"
         st.html(bars(costs, overall, view, best["agent"]))
-        st.caption({
-            "Cost of your build": f"Blue is the AI price, which we measured. Amber is our estimate "
-                                  f"of a developer fixing mistakes, at ₹{rate:,} an hour. It "
-                                  "rests on very few failed runs, so it can be partly luck.",
-            "What ₹100 buys": "Dots show how many small coding tasks ₹100 pays for, AI price only.",
-            "Time": "How long the AI works. People still need time to check and test.",
-            "Accuracy": "An estimate from our small tests. Nobody can know the real accuracy until "
-                        "the AI has run on your own code."}[view])
-        buttons("idea", "pros", "See pros and cons")
+        st.button("See pros and cons", type="primary", on_click=open_step, args=["pros"])
     st.stop()
 
 if step == "pros":
     with st.container(key="screen_pros"):
         st.html('<h1 class="title">Pros and cons for your idea</h1>')
-        st.html(pros_cards(costs["agent"],
-                           lambda agent: pros_and_cons_for(agent, plan, all_costs, all_runs)))
-        buttons("answer", "plan", "See what gets built")
+        st.html(f"<p class='lead'>{escape(plan['summary'])}</p>")
+        st.html(pros_cards(costs, lambda agent: pros_and_cons_for(
+            agent, plan, costs, all_runs, best["agent"])))
+        st.button("See what gets built", type="primary", on_click=open_step, args=["plan"])
     st.stop()
 
 if step == "plan":
     with st.container(key="screen_plan"):
         st.html('<h1 class="title">What has to be built</h1>')
+        st.html("<p class='lead'><b>Tried</b> means the AIs already built something similar in our "
+                "tests, and we checked their code. <b>New</b> means we have not tried "
+                "anything like it, so check it more closely.</p>")
         parts = ""
         for i, p in enumerate(plan["parts"]):
-            test = f"Closest test: {task_title(p['similar'])}" if p.get("similar") else "Not tested"
+            tried = '<em>Tried</em>' if p.get("similar") else '<em class="new">New</em>'
+            dots = "".join(f'<i class="{"on" if n <= LEVELS.index(p["level"]) else ""}"></i>'
+                           for n in range(3))
             parts += (f"<div class='part' style='animation-delay:{i * .06:.2f}s'>"
-                      f"<b>{escape(p['name'])}</b><span>{p['tasks']} {p['level']}</span>"
-                      f"<p>{escape(p['why'])} <i>{test}</i></p></div>")
+                      f"<b>{escape(p['name'])} {tried}</b>"
+                      f"<span class='level'>{p['level'].capitalize()} {dots}</span>"
+                      f"<p>{escape(p['why'])}</p></div>")
         st.html(f"<div class='parts-list'>{parts}</div>")
         if plan["watch_out"]:
             st.html(f"<p class='check'><b>Have a person check this.</b> "
                     f"{escape(plan['watch_out'])}</p>")
         with st.container(horizontal=True, key="nav"):
-            st.button("Back", on_click=open_step, args=["pros"])
             st.download_button("Download plan", plan_text(plan, costs, best["agent"]),
                                "build-plan.md", "text/markdown", type="primary")
             st.button("Try another idea", on_click=open_step, args=["idea"])
@@ -541,7 +590,6 @@ if step == "plan":
 
 # ---------- The data screen: every chart and table ----------
 
-st.button("Back", on_click=open_step, args=["plan" if st.session_state.get("planned") else "enter"])
 st.html(f"""
 <div class="roof"><div><h1 class="headline">Our test data</h1>
   <p class="intro">Every number on this site comes from these runs.</p></div>

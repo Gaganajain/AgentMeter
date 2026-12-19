@@ -28,6 +28,17 @@ agents:
     price_input: 0.03
     price_output: 0.13
 
+# ---- More models to show, by price only ----
+# We have not tested these. Their cost is estimated from the list price on openrouter.ai
+# (checked on 19 Dec 2026) and the number of tokens our tested agents used.
+price_only:
+  - {label: Claude Opus 5.5, price_input: 4.00, price_output: 20.00}
+  - {label: GPT-6.2 Sol, price_input: 2.00, price_output: 10.00}
+  - {label: Gemini 4 Hydrogen, price_input: 1.50, price_output: 7.50}
+  - {label: Grok 4.7, price_input: 2.00, price_output: 6.00}
+  - {label: Qwen4 Max, price_input: 1.425, price_output: 4.275}
+  - {label: DeepSeek V4.1 Flash, price_input: 0.05, price_output: 0.48}
+
 # ---- Money ----
 usd_to_inr: 92.39                # exchange rate on 18 Dec 2026
 developer_hourly_rate_inr: 800   # used for the "human fix cost"

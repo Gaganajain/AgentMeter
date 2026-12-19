@@ -137,6 +137,8 @@ number of tokens × the price in `config.yaml`.
 - The results are about these models in our simple loop. The same models can do better
   or worse in other tools.
 - Six runs happen at the same time, so run times include some waiting.
+- Only Claude Haiku 5.5 and Claude Sonnet 5.5 are tested. The AIs marked "not tested" show an
+  estimated cost: their list price times the tokens our tested agents used.
 - A build plan is a rough estimate. Real products also need design, hosting and testing, and
   their parts can be harder than our small tasks. The text of an idea is sent to Anthropic.
 - If a run hits the 5-minute limit, the cost of its last unfinished request is not counted.

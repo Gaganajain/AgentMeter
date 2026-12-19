@@ -105,6 +105,24 @@ def plan_costs(parts, levels):
     return pd.DataFrame(rows)
 
 
+def price_only_costs(parts, runs, models, usd_to_inr):
+    """Estimated AI price of a plan for models we did not test.
+
+    We assume they need as many tokens per task as the agents we tested.
+    """
+    tokens = runs.groupby("difficulty")[["input_tokens", "output_tokens"]].mean()
+    average = runs[["input_tokens", "output_tokens"]].mean()
+    rows = []
+    for model in models:
+        def price(used):
+            return (used["input_tokens"] * model["price_input"]
+                    + used["output_tokens"] * model["price_output"]) / 1e6 * usd_to_inr
+        rows.append({"agent": model["label"], "tasks": sum(p["tasks"] for p in parts),
+                     "ai_price": sum(price(tokens.loc[p["level"]]) * p["tasks"] for p in parts),
+                     "per_task": price(average), "tested": False})
+    return pd.DataFrame(rows)
+
+
 def times(number):
     """Write a ratio in a short way: 3 -> "3x", 1.24 -> "1.2x"."""
     return f"{number:.0f}×" if number >= 10 else f"{number:.1f}×".replace(".0×", "×")
