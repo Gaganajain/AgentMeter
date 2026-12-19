@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from metrics import (comparable_runs, likely_accuracy, load_runs, make_insight, plan_costs,
-                     recommend, summarise)
+                     price_only_costs, recommend, summarise)
 
 
 def make_runs(*rows):
@@ -105,3 +105,11 @@ def test_plan_costs_adds_up_the_levels():
     row = plan_costs(parts, levels).iloc[0]
     assert (row["tasks"], row["ai_price"], row["true_cost"], row["minutes"],
             row["accuracy"]) == (4, 13, 36, 5, 87.5)
+
+
+def test_price_only_costs():
+    runs = pd.DataFrame([dict(difficulty="easy", input_tokens=1000, output_tokens=500),
+                         dict(difficulty="easy", input_tokens=3000, output_tokens=1500)])
+    model = {"label": "x", "price_input": 1, "price_output": 2}
+    row = price_only_costs([{"level": "easy", "tasks": 10}], runs, [model], 100).iloc[0]
+    assert row["per_task"] == pytest.approx(0.4) and row["ai_price"] == pytest.approx(4)

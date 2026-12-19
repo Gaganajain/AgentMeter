@@ -46,9 +46,14 @@ button:active { transform: translateY(1px); }
 .lead { font-size: 1.1rem; line-height: 1.5; margin: .4rem 0 0; max-width: 75ch; }
 .part { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; padding: .55rem 0;
         border-bottom: 1px solid var(--line); }
-.part span { color: var(--blue); font-weight: 600; white-space: nowrap; }
+.part .level { white-space: nowrap; color: #55627d; display: flex; align-items: center; gap: 4px; }
+.part .level i { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+.part .level i:first-of-type { margin-left: 4px; }
+.part .level i.on { background: var(--blue); }
+.part em { font-style: normal; font-weight: 600; font-size: .85rem; border-radius: 3px; padding: .05rem .45rem;
+           margin-left: .3rem; background: var(--pale); color: #1b3a80; }
+.part em.new { background: #ffe3ad; color: #5c3b00; }
 .part p { grid-column: 1 / -1; margin: 0; }
-.part i { font-style: normal; color: #55627d; }
 
 .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 2.5rem;
            margin: .8rem 0 1rem; }
@@ -178,6 +183,10 @@ button[data-baseweb="tab"] p, [data-testid="stTab"] p { font: 600 1.45rem/1 Teko
 @keyframes walk-in { from { transform: translateX(-50%) translateY(-9vh) scale(.25); opacity: 0; }
                      25% { opacity: 1; } to { transform: translateX(-50%); } }
 
+/* ---------- The back arrow, always in the top left corner ---------- */
+.st-key-back { position: fixed; z-index: 999999; top: 1rem; left: 1.2rem; width: auto; }
+.st-key-back button { background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
+
 /* ---------- The steps ---------- */
 [class*="st-key-screen_"] { max-width: 920px; margin: 0 auto; animation: screen-in .28s ease-out both; }
 @keyframes screen-in { from { opacity: 0; transform: translateX(18px); } }
@@ -196,14 +205,29 @@ button[data-baseweb="tab"] p, [data-testid="stTab"] p { font: 600 1.45rem/1 Teko
 .parts-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2.5rem; }
 .part { align-content: start; }
 
+.agent small { font: 400 1rem/1 Mukta, sans-serif; color: #55627d; }
+[class*="st-key-screen_"] [data-testid="stPills"], [class*="st-key-screen_"] [data-testid="stPills"] * { flex-wrap: wrap; }
+.legend, .legend li { margin: 0 !important; padding: 0 !important; }
+
 /* The one chart */
-.chart { display: grid; gap: 1.6rem; background: var(--paper); border-radius: 6px; padding: 1.5rem 1.6rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; list-style: none; margin: 0; padding: 0; }
+.legend li { display: flex; align-items: center; gap: .5rem; margin: 0; padding: 0; font-size: 1rem; }
+.legend i { width: 16px; height: 16px; border-radius: 3px; background: var(--blue); flex: none; }
+.legend i.dot { width: 10px; height: 10px; border-radius: 50%; } .legend i.fix { background: #e08a00; }
+.legend i.guess, .chart .track .guess, .chart .dots.guess i {
+  background: repeating-linear-gradient(-45deg, #6f8fd6 0 3px, #b9caf0 3px 6px); }
+.legend i.empty, .chart .track.empty { background: none; border: 2px dashed #a9b6d0; }
+.chart .track b { font-size: .95rem; font-weight: 700; line-height: 26px; color: #fff; padding-left: .5rem;
+                  box-sizing: border-box; overflow: hidden; white-space: nowrap; }
+.chart .track b:empty { padding: 0; }
+.chart .track .fix { color: #16233f; }
+.chart { display: grid; gap: 1.1rem; background: var(--paper); border-radius: 6px; padding: 1.5rem 1.6rem; }
 .bar-row { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; align-items: end; }
 .bar-row .who { display: flex; align-items: center; gap: .9rem; min-height: 2.1rem; }
 .bar-row .agent { font: 600 1.7rem/1 Teko, sans-serif; }
-.bar-row .value { font: 700 2.5rem/.9 Teko, sans-serif; }
+.bar-row .value { font: 700 2.1rem/.9 Teko, sans-serif; }
 .bar-row > p { grid-column: 1 / -1; margin: 0; }
-.chart .track { grid-column: 1 / -1; display: flex; height: 30px; border-radius: 4px; background: #e6ecf7; overflow: hidden;
+.chart .track { grid-column: 1 / -1; display: flex; height: 26px; border-radius: 4px; background: #e6ecf7; overflow: hidden;
                 animation: wipe .5s cubic-bezier(.2, 0, 0, 1) both; }
 .chart .track b { background: var(--blue); min-width: 3px; } .chart .track .fix { background: #e08a00; min-width: 0; }
 .chart .dots { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; animation: wipe .5s cubic-bezier(.2, 0, 0, 1) both; }
@@ -213,6 +237,7 @@ button[data-baseweb="tab"] p, [data-testid="stTab"] p { font: 600 1.45rem/1 Teko
 @media (prefers-reduced-motion: reduce) {
   .stage *, .st-key-start, .chart *, .progress *, [class*="st-key-screen_"] { animation: none !important; }
   .rings.fly { display: none; } .wall { transform: translateZ(520px); } }
+@media (max-width: 1180px) { .progress .brand { display: block; padding-left: 6.5rem; } }
 @media (max-width: 760px) {
   .person { height: 40vh; bottom: 38vh; } .floor { bottom: 34vh; }
   .say, .say.left, .say.right { left: 5vw; right: 5vw; width: auto; top: auto; padding: .8rem 1rem; }
