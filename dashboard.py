@@ -33,7 +33,8 @@ BARS = {"a": "6,2 28,2 24,7 10,7", "b": "30,4 30,25 25,22 25,9", "c": "30,29 30,
         "d": "6,52 28,52 24,47 10,47", "e": "4,29 4,50 9,45 9,32", "f": "4,4 4,25 9,22 9,9",
         "g": "6,27 10,24 24,24 28,27 24,30 10,30"}
 DIGITS = {"0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg", "5": "acdfg",
-          "6": "acdefg", "7": "abc", "8": "abcdefg", "9": "abcdfg", " ": ""}
+          "6": "acdefg", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
+FRAMES = 18  # pictures in the animation of a running meter
 
 
 def rupees(amount):
@@ -52,34 +53,60 @@ def task_title(task_id):
     return title.capitalize().replace("Lru", "LRU")
 
 
-def meter_digits(text):
-    """Draw a number like the display of a fare meter."""
-    shapes, x = "", 0
+def digit_shapes(text, cells):
+    """The lit bars for one number, lined up on the right of the display."""
+    shapes, cell = "", cells - sum(char.isdigit() for char in text)
     for char in text:
-        if char in ",.":
-            tail = f"{x + 4},58 " if char == "," else ""
-            shapes += f'<polygon points="{x},47 {x + 5},47 {x + 5},52 {tail}{x},52" fill="#ff5a36"/>'
-            x += 8
-            continue
-        for bar, points in BARS.items():
-            color = "#ff5a36" if bar in DIGITS[char] else "#2a0f0a"
-            shapes += f'<polygon transform="translate({x})" points="{points}" fill="{color}"/>'
-        x += 35
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {x} 60">{shapes}</svg>'
+        x = cell * 40
+        if char.isdigit():
+            shapes += "".join(f'<polygon transform="translate({x})" points="{BARS[bar]}"/>'
+                              for bar in DIGITS[char])
+            cell += 1
+        else:  # a comma or a point sits in the gap before the next digit
+            tail = f"{x - 4},58 " if char == "," else ""
+            shapes += f'<polygon points="{x - 7},47 {x - 2},47 {x - 2},52 {tail}{x - 7},52"/>'
+    return shapes
+
+
+def meter_display(old, new, cells):
+    """A fare meter display that runs from the old amount to the new one."""
+    text = monthly(new)[1:]
+    frames = ""
+    if old != new:
+        for i in range(FRAMES):
+            value = old + (new - old) * (1 - (1 - i / FRAMES) ** 3)  # fast first, then slower
+            value = round(value) if new >= 10 else round(value, 2)
+            frames += (f'<g class="frame" style="animation-delay:{i * 50}ms">'
+                       f"{digit_shapes(f'{value:,}', cells)}</g>")
+    ghosts = "".join(f'<polygon transform="translate({cell * 40})" points="{points}"/>'
+                     for cell in range(cells) for points in BARS.values())
+    wait = FRAMES * 50 if frames else 0
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {cells * 40} 60" fill="#ff5a36">
+<style>
+.frame {{ visibility: hidden; animation: show 50ms; }}
+.final {{ animation: hide {wait}ms; }}
+@keyframes show {{ from, to {{ visibility: visible; }} }}
+@keyframes hide {{ from, to {{ visibility: hidden; }} }}
+@media (prefers-reduced-motion: reduce) {{ .frame, .final {{ animation: none; }} }}
+</style>
+<g fill="#33130d">{ghosts}</g>{frames}<g class="final">{digit_shapes(text, cells)}</g></svg>"""
     # Streamlit removes drawings from a page, but it does allow them as an image.
     image = b64encode(svg.encode()).decode()
-    return f'<img alt="{text.strip()}" src="data:image/svg+xml;base64,{image}">'
+    return f'<img alt="{text}" src="data:image/svg+xml;base64,{image}">'
 
 
-def meter(row, results, width, is_best):
+def meter(row, results, cells, is_best):
     """One fare meter: the monthly cost, what it consists of, and a lamp for every run."""
-    cost = monthly(row["true_cost_per_task"] * per_month)[1:].rjust(width)
+    cost = row["true_cost_per_task"] * per_month
+    shown = st.session_state.setdefault("shown", {})  # what each meter showed before
+    display = meter_display(shown.get(row["agent"], 0), cost, cells)
+    shown[row["agent"]] = cost
     flag = '<span class="flag">Best fare</span>' if is_best else ""
     lamps = "".join("<i></i>" if passed else '<i class="fail"></i>' for passed in results)
     st.html(f"""
 <div class="meter">
   <div class="top"><span class="agent">{escape(row['agent'])}</span>{flag}</div>
-  <div class="window">{meter_digits(cost)}<span>rupees<br>a month</span></div>
+  <div class="window">{display}<span>rupees<br>a month</span></div>
   <div class="parts">
     <span>AI price <b>{monthly(row['avg_api_cost'] * per_month)}</b></span>
     <span>Your team fixing failures <b>{monthly(row['human_per_task'] * per_month)}</b></span>
@@ -190,10 +217,12 @@ else:
 with right.container(key="answer"):
     st.html(f'<div class="verdict-box"><h2 class="verdict">{escape(verdict)}</h2>'
             f"<p>{reason}</p></div>")
-    costs = [monthly(c * per_month)[1:] for c in table["true_cost_per_task"]]
+    old = list(st.session_state.get("shown", {}).values())
+    amounts = old + list(table["true_cost_per_task"] * per_month)
+    cells = max(5, *(sum(char.isdigit() for char in monthly(a)) for a in amounts))
     for _, row in table.iterrows():
         meter(row, runs[runs["agent"] == row["agent"]].sort_values("task_id")["success"],
-              width=max(map(len, costs)), is_best=row["agent"] == choice)
+              cells=cells, is_best=row["agent"] == choice)
     failures = table["runs"] - table["passed"]
     gap = int(failures.max() - failures.min())
     if 0 < gap <= 2:
