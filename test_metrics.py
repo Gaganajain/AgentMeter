@@ -1,0 +1,70 @@
+"""Checks the maths in metrics.py with small numbers worked out by hand.
+
+Run it with:  python -m pytest test_metrics.py
+"""
+import pandas as pd
+import pytest
+
+from metrics import coverage_warnings, load_runs, summarise
+
+
+def make_runs(*rows):
+    columns = ["agent", "task_id", "success", "cost_inr", "wall_time_sec", "fix_minutes"]
+    runs = pd.DataFrame(rows, columns=columns)
+    runs["run_id"] = range(len(runs))
+    return runs
+
+
+def test_metrics_by_hand():
+    runs = make_runs(
+        ("cheap", "t1", True, 1, 10, 15),
+        ("cheap", "t1", True, 1, 10, 15),
+        ("cheap", "t2", True, 2, 20, 60),
+        ("cheap", "t2", False, 4, 40, 60),
+    )
+    row = summarise(runs, hourly_rate=800, attempts=2).iloc[0]
+    assert row["runs"] == 4
+    assert row["success_rate"] == 75            # 3 of 4 passed
+    assert row["avg_api_cost"] == 2             # 8 / 4
+    assert row["avg_time_sec"] == 20            # 80 / 4
+    assert row["cost_per_success"] == pytest.approx(8 / 3)
+    assert row["wasted_spend"] == 4             # the one failed run
+    assert row["human_fix_cost"] == 800         # 60 minutes at 800 per hour
+    assert row["true_cost_per_task"] == 202     # (8 + 800) / 4
+    assert row["consistency"] == 50             # t1 always passed, t2 did not
+
+
+def test_no_success_and_unfinished_attempts():
+    runs = make_runs(("bad", "t1", False, 1, 10, 30))
+    row = summarise(runs, hourly_rate=600, attempts=3).iloc[0]
+    assert pd.isna(row["cost_per_success"])     # cannot divide by zero successes
+    assert pd.isna(row["consistency"])          # only 1 of 3 attempts done
+    assert row["true_cost_per_task"] == 301     # 1 + 300
+
+
+def test_cheap_agent_can_cost_more():
+    runs = make_runs(("cheap", "t1", False, 1, 5, 60), ("cheap", "t2", True, 1, 5, 60),
+                     ("dear", "t1", True, 50, 5, 60), ("dear", "t2", True, 50, 5, 60))
+    table = summarise(runs, 800, 1).set_index("agent")
+    assert table.loc["cheap", "true_cost_per_task"] == 401
+    assert table.loc["dear", "true_cost_per_task"] == 50
+
+
+def test_uneven_runs_give_a_warning():
+    even = make_runs(("a", "t1", True, 1, 1, 1), ("b", "t1", True, 1, 1, 1))
+    uneven = make_runs(("a", "t1", True, 1, 1, 1), ("b", "t2", True, 1, 1, 1))
+    assert coverage_warnings(even) == []
+    assert len(coverage_warnings(uneven)) == 1
+
+
+def test_loading_a_file(tmp_path):
+    file = tmp_path / "results.csv"
+    file.write_text(
+        "run_id,agent,task_id,api_cost_inr,reported_cost_inr,success,error\n"
+        "1,a,task_01_password_check,5,3,True,\n"
+        "2,a,task_01_password_check,5,0,False,\n"
+        "3,a,task_01_password_check,0,0,False,API error 500\n")
+    runs = load_runs(file)
+    assert list(runs["cost_inr"]) == [3, 5]     # real charge first, else our table
+    assert list(runs["success"]) == [True, False]
+    assert list(runs["fix_minutes"]) == [10, 10]
