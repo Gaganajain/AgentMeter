@@ -127,7 +127,7 @@ def call_model(agent, messages, api_key, max_output_tokens, deadline):
                 headers={"Authorization": f"Bearer {api_key}"},
                 json={"model": agent["model"], "messages": messages, "tools": TOOLS,
                       "max_tokens": max_output_tokens},
-                timeout=120)
+                timeout=300)
             answer["status"] = response.status_code
             answer["data"] = response.json()
         except (requests.RequestException, ValueError) as problem:
@@ -190,12 +190,15 @@ def run_agent(agent, task_text, work_dir, api_key, config, log=lambda line: None
 
             if not calls:
                 log(f"step {stats['steps_used']}: text only, no tool used")
-                has_text = bool((reply.get("content") or "").strip())
+                cut_off = data["choices"][0].get("finish_reason") == "length"
+                has_text = bool((reply.get("content") or "").strip()) and not cut_off
                 if has_text and said_text:
                     stats["finished"] = True  # said it twice in words: accept that as done
                 said_text = has_text
-                messages.append({"role": "user",
-                                 "content": "Use a tool to continue, or call `done`."})
+                messages.append({"role": "user", "content":
+                                 "Your reply was too long and got cut off, so nothing was "
+                                 "saved. Continue in smaller steps, one file at a time."
+                                 if cut_off else "Use a tool to continue, or call `done`."})
             else:
                 said_text = False
 
