@@ -90,6 +90,18 @@ notepad .env
 If the runner stops half way, run the same command again. It skips finished runs.
 Models, prices, limits and the hourly rate are all in `config.yaml`.
 
+### Put the dashboard online
+
+On [Streamlit Community Cloud](https://share.streamlit.io), create an app from this repo with branch
+`main` and file `dashboard.py`. In the advanced settings, add this secret:
+
+```
+ANTHROPIC_API_KEY = "your key"
+```
+
+Visitors can make 100 new plans a day in total (`PLANS_A_DAY` in `dashboard.py`), about ₹10 of
+credit. Running the tests themselves still needs Docker on your own computer.
+
 ## The metrics
 
 | Metric | Meaning |

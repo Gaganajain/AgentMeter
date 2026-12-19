@@ -4,6 +4,7 @@ The AI only guesses WHAT has to be built. Accuracy, cost and time never come fro
 the dashboard works them out from our own test results.
 """
 import json
+import os
 
 import requests
 from dotenv import dotenv_values
@@ -60,10 +61,11 @@ def read_plan(text):
 
 def make_plan(idea):
     """Ask Claude Haiku to split the idea into parts. Costs about ₹0.10."""
-    key = dotenv_values(HERE / ".env").get("ANTHROPIC_API_KEY")
+    # .env on your own computer, the host's secret settings when the app is online
+    key = dotenv_values(HERE / ".env").get("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_API_KEY")
     if not key:
-        raise AdvisorError("The planner needs an ANTHROPIC_API_KEY in the .env file. "
-                           "Everything else on this page works without it.")
+        raise AdvisorError("The planner has no API key yet. The owner of this site can add "
+                           "ANTHROPIC_API_KEY to the .env file or the host's secrets.")
     try:
         response = requests.post(
             API_URL, timeout=60, headers={"Authorization": f"Bearer {key}"},

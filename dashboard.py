@@ -7,6 +7,7 @@ enter -> room (what is this?) -> idea -> answer -> pros -> plan
 The "data" screen holds every chart and table, for visitors who want the details.
 """
 from base64 import b64encode
+from datetime import date
 from html import escape
 
 import plotly.graph_objects as go
@@ -51,6 +52,7 @@ BARS = {"a": "6,2 28,2 24,7 10,7", "b": "30,4 30,25 25,22 25,9", "c": "30,29 30,
 DIGITS = {"0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg", "5": "acdfg",
           "6": "acdefg", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
 FRAMES = 18  # pictures in the animation of a running meter
+PLANS_A_DAY = 100  # new plans for all visitors together, about ₹10 of credit
 RACE_SECONDS = 8  # how long the race at the top of the page takes
 
 
@@ -269,6 +271,23 @@ def pros_cards(agents, points_for):
     return f'<div class="options proscons">{cards}</div>'
 
 
+@st.cache_resource
+def plans_made():
+    """How many plans were made per day, shared by all visitors."""
+    return {}
+
+
+@st.cache_data(ttl="1d", show_spinner=False)
+def plan_for(idea):
+    """Make a plan. The same idea gets the same plan for a day, without paying again."""
+    made, today = plans_made(), date.today()
+    if made.get(today, 0) >= PLANS_A_DAY:
+        raise AdvisorError("Today's limit for new plans is reached. Please try an example, or "
+                           "come back tomorrow.")
+    made[today] = made.get(today, 0) + 1
+    return make_plan(idea)
+
+
 def use_idea():
     """Put the chosen example in the text box."""
     if st.session_state.idea_example:
@@ -437,7 +456,7 @@ if step == "idea":
             try:
                 if st.session_state.get("planned") != idea:  # the same idea needs no new plan
                     with st.spinner("Splitting your idea into small tasks..."):
-                        st.session_state.plan = make_plan(idea)
+                        st.session_state.plan = plan_for(idea)
                 plan = st.session_state.plan
                 if plan["parts"]:
                     st.session_state.planned = idea
