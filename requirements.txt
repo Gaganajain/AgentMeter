@@ -1,0 +1,7 @@
+pytest
+streamlit>=1.40
+pandas
+plotly
+pyyaml
+requests
+python-dotenv

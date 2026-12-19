@@ -1,0 +1,31 @@
+# All settings for AgentMeter live here. Change values, save, and re-run.
+
+# ---- Models to compare ----
+# name       = short name used on the command line and in charts
+# model      = the exact model id on OpenRouter
+# price_*    = US dollars per 1 million tokens (from OpenRouter, 18 Dec 2026)
+agents:
+  - name: haiku
+    model: anthropic/claude-haiku-5.5
+    price_input: 0.10
+    price_output: 0.50
+
+  - name: sonnet
+    model: anthropic/claude-sonnet-5.5
+    price_input: 2.00
+    price_output: 10.00
+
+  - name: gpt-oss
+    model: openai/gpt-oss-20b
+    price_input: 0.03
+    price_output: 0.13
+
+# ---- Money ----
+usd_to_inr: 92.39                # exchange rate on 18 Dec 2026
+developer_hourly_rate_inr: 800   # used for the "human fix cost"
+
+# ---- Limits for each run ----
+attempts_per_task: 3             # agents are random, so repeat each task
+max_steps: 15                    # the agent must stop after this many steps
+run_timeout_sec: 300             # hard limit for one agent run (5 minutes)
+test_timeout_sec: 60             # hard limit for one hidden-test run
