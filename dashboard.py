@@ -45,6 +45,7 @@ BARS = {"a": "6,2 28,2 24,7 10,7", "b": "30,4 30,25 25,22 25,9", "c": "30,29 30,
 DIGITS = {"0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg", "5": "acdfg",
           "6": "acdefg", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
 FRAMES = 18  # pictures in the animation of a running meter
+RACE_SECONDS = 8  # how long the race at the top of the page takes
 
 
 def rupees(amount):
@@ -78,22 +79,28 @@ def digit_shapes(text, cells):
     return shapes
 
 
-def meter_display(old, new, cells):
-    """A fare meter display that runs from the old amount to the new one."""
-    text = monthly(new)[1:]
-    frames = ""
-    if old != new:
-        for i in range(FRAMES):
-            value = old + (new - old) * (1 - (1 - i / FRAMES) ** 3)  # fast first, then slower
-            value = round(value) if new >= 10 else round(value, 2)
-            frames += (f'<g class="frame" style="animation-delay:{i * 50}ms">'
-                       f"{digit_shapes(f'{value:,}', cells)}</g>")
+def running(old, new):
+    """The numbers a meter shows on its way from the old amount to the new one."""
+    if old == new:
+        return []
+    steps = []
+    for i in range(FRAMES):
+        value = old + (new - old) * (1 - (1 - i / FRAMES) ** 3)  # fast first, then slower
+        steps.append((i * 50, 50, f"{round(value) if new >= 10 else round(value, 2):,}"))
+    return steps
+
+
+def meter_display(steps, text, cells):
+    """A fare meter display. It shows every step (start ms, length ms, number), then the text."""
+    frames = "".join(f'<g class="frame" style="animation-delay:{start:.0f}ms;'
+                     f'animation-duration:{length:.0f}ms">{digit_shapes(number, cells)}</g>'
+                     for start, length, number in steps)
     ghosts = "".join(f'<polygon transform="translate({cell * 40})" points="{points}"/>'
                      for cell in range(cells) for points in BARS.values())
-    wait = FRAMES * 50 if frames else 0
+    wait = round(steps[-1][0] + steps[-1][1]) if steps else 0
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {cells * 40} 60" fill="#ffb938">
 <style>
-.frame {{ visibility: hidden; animation: show 50ms; }}
+.frame {{ visibility: hidden; animation: show 1ms; }}
 .final {{ animation: hide {wait}ms; }}
 @keyframes show {{ from, to {{ visibility: visible; }} }}
 @keyframes hide {{ from, to {{ visibility: hidden; }} }}
@@ -111,7 +118,7 @@ def accuracy_range(row):
 
 
 def duration(minutes):
-    return f"{minutes:.0f} minutes" if minutes < 90 else f"{minutes / 60:.1f} hours"
+    return f"{minutes:.0f} minute{'' if round(minutes) == 1 else 's'}" if minutes < 90 else f"{minutes / 60:.1f} hours"
 
 
 def html_table(header, rows):
@@ -127,10 +134,12 @@ def meter(row, results, cells, is_best):
     """One fare meter: the monthly cost, what it consists of, and a lamp for every run."""
     cost = row["true_cost_per_task"] * per_month
     shown = st.session_state.setdefault("shown", {})  # what each meter showed before
-    display = meter_display(shown.get(row["agent"], 0), cost, cells)
+    display = meter_display(running(shown.get(row["agent"], 0), cost), monthly(cost)[1:], cells)
+    fresh = "" if row["agent"] in shown else " fresh"  # lamps light up on the first visit only
     shown[row["agent"]] = cost
     flag = '<span class="flag">Best fare</span>' if is_best else ""
-    lamps = "".join("<i></i>" if passed else '<i class="fail"></i>' for passed in results)
+    lamps = "".join(f'<i class="{"" if passed else "fail"}" style="animation-delay:{i * 25}ms"></i>'
+                    for i, passed in enumerate(results))
     st.html(f"""
 <div class="meter">
   <div class="top"><span class="agent">{escape(row['agent'])}</span>{flag}</div>
@@ -141,10 +150,149 @@ def meter(row, results, cells, is_best):
     <span>Your team fixing failures <b>{monthly(row['human_per_task'] * per_month)}</b></span>
     <span>Time per task <b>{row['avg_time_sec']:.0f} seconds</b></span>
   </div>
-  <div class="lamps" style="grid-template-rows: repeat({attempts}, auto)" aria-hidden="true">{lamps}</div>
+  <div class="lamps{fresh}" style="grid-template-rows: repeat({attempts}, auto)" aria-hidden="true">{lamps}</div>
   <small>{row['passed']} of {row['runs']} tries passed. One column is one task, one lamp is one
   try. On many more tasks like these, expect {accuracy_range(row)}.</small>
 </div>""")
+
+
+def race(runs, order):
+    """Replay our real results: every agent does all tasks in a row, sped up to a few seconds."""
+    lanes = {}
+    for agent in order:
+        tasks = runs[runs["agent"] == agent].groupby("task_id").agg(
+            seconds=("wall_time_sec", "mean"), cost=("cost_inr", "mean"), passed=("success", "all"))
+        lanes[agent] = tasks.assign(end=tasks["seconds"].cumsum(), total=tasks["cost"].cumsum())
+    longest = max(lane["end"].iloc[-1] for lane in lanes.values())
+    speed = RACE_SECONDS / longest
+
+    html = ""
+    for agent, lane in lanes.items():
+        finish = lane["end"].iloc[-1]
+        ends = [0] + [end * speed * 1000 for end in lane["end"]]
+        costs = ["0.00"] + [f"{total:.2f}" for total in lane["total"]]
+        steps = [(ends[i], ends[i + 1] - ends[i], costs[i]) for i in range(len(lane))]
+        dots = "".join(
+            f'<i class="{"" if task.passed else "fail"}" style="left:max(14px, {task.end / longest * 100:.1f}%);'
+            f'animation-delay:{task.end * speed:.2f}s"></i>' for task in lane.itertuples())
+        html += f"""
+<div class="lane">
+  <div class="name">{escape(agent)}</div>
+  <div class="fare"><span>₹</span>{meter_display(steps, costs[-1], 4)}</div>
+  <div class="track">
+    <b style="width:{finish / longest * 100:.1f}%;animation-duration:{finish * speed:.2f}s"></b>{dots}
+  </div>
+  <div class="done" style="animation-delay:{finish * speed:.2f}s">Finished in
+    {int(finish // 60)} min {int(finish % 60)} s</div>
+</div>"""
+    count = len(next(iter(lanes.values())))
+    cheap = min(lanes, key=lambda name: lanes[name]["total"].iloc[-1])
+    fast = min(lanes, key=lambda name: lanes[name]["end"].iloc[-1])
+    times = lanes[fast]["total"].iloc[-1] / lanes[cheap]["total"].iloc[-1]
+    result = (f"{escape(cheap)} was both faster and cheaper." if cheap == fast else
+              f"{escape(fast)} was faster, but its AI price was {times:.0f} times higher.")
+    return f"""<div class="race">{html}
+  <p class="result" style="animation-delay:{RACE_SECONDS}s">{result}</p>
+  <p class="note">A replay of our real tests, sped up {1 / speed:.0f} times. Every dot is one of {count} tasks
+  finished. A red ring is a task that failed at least once.</p></div>"""
+
+
+def pros_and_cons(agent, overall, runs):
+    """Good points, weak points and a tip for one agent, all worked out from our results."""
+    me, others = overall.loc[agent], overall.drop(agent)
+    good, bad, pick = [], [], []
+    if others.empty:
+        return good, bad, pick
+    cheapest, fastest = others["avg_api_cost"].idxmin(), others["avg_time_sec"].idxmin()
+    price, best_price = me["avg_api_cost"], others.loc[cheapest, "avg_api_cost"]
+    time, best_time = me["avg_time_sec"], others.loc[fastest, "avg_time_sec"]
+
+    if price < best_price:
+        good.append(f"Lowest AI price: {rupees(price)} a task. {cheapest} costs "
+                    f"{best_price / price:.0f} times more.")
+        pick.append("you want the lowest bill or have many tasks")
+    else:
+        bad.append(f"Higher AI price: {rupees(price)} a task, {price / best_price:.0f} times more "
+                   f"than {cheapest}.")
+    failed = runs[(runs["agent"] == agent) & ~runs["success"].astype(bool)]
+    if failed.empty:
+        good.append(f"Passed all {me['runs']:.0f} test runs, hard tasks included.")
+    else:
+        where = ", ".join(task_title(task) for task in failed["task_id"].unique())
+        good.append(f"Passed {me['passed']:.0f} of {me['runs']:.0f} test runs.")
+        bad.append(f"Failed {len(failed)} of {me['runs']:.0f} test runs, on: {where}.")
+    if time < best_time:
+        good.append(f"Fastest: {time:.0f} seconds a task, against {best_time:.0f} for {fastest}.")
+        pick.append("someone is waiting for every answer and speed matters more than price")
+    else:
+        bad.append(f"Slower: {time:.0f} seconds a task, against {best_time:.0f} for {fastest}.")
+    return good, bad, pick
+
+
+def pros_and_cons_for(agent, plan, costs, runs):
+    """The same for one idea: its own cost, its hard parts and the tests most like it."""
+    costs = costs.set_index("agent")
+    me, others = costs.loc[agent], costs.drop(agent)
+    good, bad, pick = [], [], []
+    if others.empty:
+        return good, bad, pick
+    mine = runs[runs["agent"] == agent]
+    cheapest, fastest = others["ai_price"].idxmin(), others["minutes"].idxmin()
+    price, other_price = me["ai_price"], others.loc[cheapest, "ai_price"]
+    cheaper = price < other_price
+    (good if cheaper else bad).append(
+        f"The AI work for this build costs about {monthly(price)}, against "
+        f"{monthly(other_price)} with {cheapest}.")
+    if cheaper:
+        pick.append("you want to keep your first version cheap")
+
+    passed_tests = []
+    for test in dict.fromkeys(part["similar"] for part in plan["parts"] if part.get("similar")):
+        tries = mine.loc[mine["task_id"] == test, "success"].astype(bool)
+        if len(tries) and tries.all():
+            passed_tests.append(task_title(test))
+        elif len(tries):
+            parts = " and ".join(p["name"] for p in plan["parts"] if p.get("similar") == test)
+            bad.append(f"Failed {(~tries).sum()} of {len(tries)} tries at {task_title(test)}, our "
+                       f"closest test to: {parts}.")
+    if passed_tests:
+        good.append(f"Passed every try at our tests most like your idea: {', '.join(passed_tests)}.")
+
+    hard_parts = [part for part in plan["parts"] if part["level"] == "hard"]
+    known = ", ".join(part["name"] for part in hard_parts if part.get("similar"))
+    unknown = ", ".join(part["name"] for part in hard_parts if not part.get("similar"))
+    hard = mine.loc[mine["difficulty"] == "hard", "success"].astype(bool)
+    if known and len(hard) and hard.all():
+        good.append(f"Passed all {len(hard)} hard test runs, a good sign for: {known}.")
+    elif known and len(hard):
+        bad.append(f"Failed {(~hard).sum()} of {len(hard)} hard test runs, so have a person check: "
+                   f"{known}.")
+    if unknown:
+        bad.append(f"Not proven on your hardest parts: {unknown}. We have no similar test.")
+
+    gap = round(others.loc[fastest, "minutes"]) - round(me["minutes"])  # as shown above
+    if gap > 0:
+        good.append(f"Done about {duration(gap)} sooner than {fastest}.")
+        if not cheaper:
+            extra = monthly(round(price) - round(other_price))
+            pick.append(f"saving about {duration(gap)} is worth {extra} more")
+    elif gap < 0:
+        bad.append(f"Takes about {duration(-gap)} longer than {fastest}.")
+    return good, bad, pick
+
+
+def pros_cards(agents, points_for):
+    """Pros and cons side by side. points_for(agent) gives good points, weak points and tips."""
+    cards = ""
+    for agent in agents:
+        good, bad, pick = points_for(agent)
+        lists = "".join(
+            f"<h3>{title}</h3><ul class='{kind}'>"
+            f"{''.join(f'<li>{escape(point)}</li>' for point in points)}</ul>"
+            for title, kind, points in (("Pros", "good", good), ("Cons", "bad", bad)) if points)
+        tip = f"<p><b>Pick it if</b> {escape(' or '.join(pick))}.</p>" if pick else ""
+        cards += f'<div class="option"><span class="agent">{escape(agent)}</span>{lists}{tip}</div>'
+    return f'<div class="options proscons">{cards}</div>'
 
 
 def use_idea():
@@ -153,7 +301,7 @@ def use_idea():
         st.session_state.idea = IDEAS[st.session_state.idea_example]
 
 
-def show_plan(plan, levels, ranges, rate):
+def show_plan(plan, levels, overall, runs, rate, is_new):
     """The answer for a founder: which agent, how accurate, how much, and what gets built."""
     if not plan["parts"]:
         st.warning(plan["summary"] or plan["watch_out"] or "Please describe your idea.")
@@ -163,26 +311,45 @@ def show_plan(plan, levels, ranges, rate):
     with st.container(key="plan"):
         st.html(f"""<h2 class="verdict">Build it with {escape(best['agent'])}</h2>
 <p class="lead">{escape(plan['summary'])} We estimate <b>{best['tasks']} small coding tasks</b> for
-a first version. On tasks like these, {escape(best['agent'])} was right
-<b>{best['accuracy']:.0f}%</b> of the time in our tests.</p>""")
-        left, right = st.columns(2, gap="large")
+a first version. In our tests, {escape(best['agent'])} got
+<b>{best['accuracy']:.0f}%</b> right at these difficulty levels.</p>""")
+        untested = [p for p in plan["parts"] if not p.get("similar")]
+        if sum(p["tasks"] for p in untested) >= best["tasks"] / 2:
+            st.warning("Most of this idea is unlike anything we tested, so treat the accuracy and "
+                       "cost below as a rough guess.")
+        cards = ""
+        for _, row in costs.iterrows():
+            low, high = likely_accuracy(*overall.loc[row["agent"], ["passed", "runs"]])
+            flag = '<span class="flag">Best fit</span>' if row["agent"] == best["agent"] else ""
+            cards += f"""
+<div class="option">
+  <div class="top"><span class="agent">{escape(row['agent'])}</span>{flag}</div>
+  <div class="score"><b>{row['accuracy']:.0f}%</b> accuracy at your difficulty</div>
+  <div class="bar"><b style="width:{row['accuracy']:.1f}%"></b>
+    <i style="left:{low:.1f}%;width:{high - low:.1f}%"></i></div>
+  <p>Likely {low:.0f}% to {high:.0f}% with more tasks (striped)</p>
+  <dl><div><dt>AI price</dt><dd>{monthly(row['ai_price'])}</dd></div>
+    <div><dt>With fixing its mistakes</dt><dd>{monthly(row['true_cost'])}</dd></div>
+    <div><dt>AI working time</dt><dd>{duration(row['minutes'])}</dd></div></dl>
+</div>"""
+        fresh = " fresh" if is_new else ""  # the plan builds itself up once, not on every click
+        st.html(f'<div class="options{fresh}">{cards}</div>')
+        st.markdown("##### Pros and cons for your idea")
+        st.html(pros_cards(costs["agent"],
+                           lambda agent: pros_and_cons_for(agent, plan, costs, runs)))
+        right, left = st.columns([3, 2], gap="large")
         with left:
-            st.markdown("##### Your options")
-            st.html(html_table([""] + list(costs["agent"]), [
-                ["Accuracy on tasks like yours"] + [f"{v:.0f}%" for v in costs["accuracy"]],
-                ["Likely range with more tasks"] + [ranges[name] for name in costs["agent"]],
-                ["AI price"] + [monthly(v) for v in costs["ai_price"]],
-                ["With fixing its mistakes"] + [monthly(v) for v in costs["true_cost"]],
-                ["AI working time"] + [duration(v) for v in costs["minutes"]]]))
             if plan["watch_out"]:
                 st.markdown("##### Have a person check this")
                 st.html(f"<p class='lead'>{escape(plan['watch_out'])}</p>")
         with right:
             st.markdown("##### What has to be built")
-            st.html("".join(
-                f"<div class='part'><b>{escape(p['name'])}</b><span>{p['tasks']} {p['level']} "
-                f"task{'s' if p['tasks'] > 1 else ''}</span><p>{escape(p['why'])}</p></div>"
-                for p in plan["parts"]))
+            st.html(f"<div class='parts-list{fresh}'>" + "".join(
+                f"<div class='part' style='animation-delay:{.3 + i * .12:.2f}s'><b>{escape(p['name'])}</b><span>{p['tasks']} {p['level']} "
+                f"task{'s' if p['tasks'] > 1 else ''}</span><p>{escape(p['why'])} <i>"
+                f"{'Closest test: ' + task_title(p['similar']) if p.get('similar') else 'No similar test'}"
+                "</i></p></div>"
+                for i, p in enumerate(plan["parts"])) + "</div>")
         st.caption(f"The list of parts is an AI's guess. Accuracy, price and time come from our "
                    f"tests on small Python tasks, with a developer at ₹{rate:,} per hour. Design, "
                    "hosting, testing the whole product and talking to customers are not included.")
@@ -224,14 +391,6 @@ def show(figure, height):
 
 st.set_page_config(page_title="AgentMeter", page_icon="🛺", layout="wide")
 st.html(HERE / "look.css")
-st.html("""
-<div class="roof">
-  <div class="brand">AgentMeter</div>
-  <h1 class="headline">Which AI should build your idea?</h1>
-  <p class="intro">Describe what you want to build. You get the right AI coding agent, how accurate
-  it is, and what it really costs, based on tests we ran ourselves.</p>
-</div>""")
-
 if not RESULTS.exists():
     st.info("No results yet. Run `python runner.py` first.")
     st.stop()
@@ -249,6 +408,17 @@ all_runs["agent"] = all_runs["agent"].map(names)
 all_runs, notes = comparable_runs(all_runs)
 order = [label for label in names.values() if label in set(all_runs["agent"])]
 attempts = config["attempts_per_task"]
+
+st.html(f"""
+<div class="roof">
+  <div>
+    <div class="brand">AgentMeter</div>
+    <h1 class="headline">Which AI should build your idea?</h1>
+    <p class="intro">Describe what you want to build. You get the right AI coding agent, how
+    accurate it is, and what it really costs, based on tests we ran ourselves.</p>
+  </div>
+  {race(all_runs, order)}
+</div>""")
 
 # ---------- 1. I have an idea ----------
 
@@ -300,8 +470,7 @@ with plan_area:
             st.session_state.pop("plan", None)
             st.error(str(problem))
     if "plan" in st.session_state:
-        show_plan(st.session_state.plan, by_level,
-                  {name: accuracy_range(row) for name, row in overall.iterrows()}, rate)
+        show_plan(st.session_state.plan, by_level, overall, all_runs, rate, is_new=asked)
 
 runs = all_runs if level == "Any" else all_runs[all_runs["difficulty"] == level.lower()]
 table = summarise(runs, rate, attempts).set_index("agent").loc[order].reset_index()
@@ -338,6 +507,14 @@ with right.container(key="answer"):
         st.caption(f"The agents are only {gap} failed run{'s' if gap > 1 else ''} apart, which "
                    "can be luck. The AI price is measured. The cost of your team's time is a "
                    "rough estimate.")
+
+# ---------- Pros and cons ----------
+
+if not st.session_state.get("plan", {}).get("parts"):  # a plan has its own pros and cons
+    st.html('<h2 class="section">Pros and cons of each AI</h2>')
+    st.html(pros_cards(order, lambda agent: pros_and_cons(agent, overall, all_runs)))
+    st.caption("These are general. Describe your idea at the top to see the pros and cons for "
+               "what you are building.")
 
 # ---------- The details, for those who want them ----------
 

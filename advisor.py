@@ -13,6 +13,7 @@ from metrics import HERE
 API_URL = "https://api.anthropic.com/v1/chat/completions"
 MODEL = "claude-haiku-5-5"
 LEVELS = ("easy", "medium", "hard")
+TEST_TASKS = sorted(path.parent.name for path in (HERE / "tasks").glob("*/meta.json"))
 
 PROMPT = """You help founders plan the first version of a software product.
 The founder describes an idea. Split the first version into 5 to 8 parts, and estimate how many
@@ -27,10 +28,16 @@ Write for someone who does not code. Use plain, short words. Do not name or reco
 and do not mention prices or time. If the text is not an idea for software, return an empty list
 of parts and ask for what is missing in "summary".
 
+For every part, "similar" names the one test from the list below whose logic is closest to that
+part. Use "none" when nothing on the list is really alike, such as payments, maps or design.
+
 Reply with JSON only, in this form:
 {"summary": "one sentence that repeats what they are building",
- "parts": [{"name": "Login", "level": "easy", "tasks": 4, "why": "at most 12 words"}],
- "watch_out": "the one part a person should check carefully, and why, in one sentence"}"""
+ "parts": [{"name": "Login", "level": "easy", "tasks": 4, "why": "at most 12 words",
+            "similar": "name from the list or none"}],
+ "watch_out": "the one part a person should check carefully, and why, in one sentence"}
+
+Tests: """ + ", ".join(TEST_TASKS)
 
 
 class AdvisorError(Exception):
@@ -42,7 +49,8 @@ def read_plan(text):
     try:
         data = json.loads(text[text.index("{"):text.rindex("}") + 1])
         parts = [{"name": str(p["name"])[:60], "level": p["level"],
-                  "tasks": min(max(int(p["tasks"]), 1), 50), "why": str(p.get("why", ""))[:160]}
+                  "tasks": min(max(int(p["tasks"]), 1), 50), "why": str(p.get("why", ""))[:160],
+                  "similar": p.get("similar") if p.get("similar") in TEST_TASKS else None}
                  for p in data["parts"][:10] if p["level"] in LEVELS]
         return {"summary": str(data["summary"])[:400], "parts": parts,
                 "watch_out": str(data.get("watch_out", ""))[:400]}

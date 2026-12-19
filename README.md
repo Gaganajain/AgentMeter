@@ -14,8 +14,9 @@ Built for the hackathon track "Cost per task for coding agents".
 ## For founders: which AI should build your idea?
 
 Describe your idea in the dashboard. Claude Haiku splits it into small coding tasks, and AgentMeter
-shows which agent fits, how accurate it was on such tasks, and what the build would cost.
-**The AI only guesses the list of tasks. Accuracy, price and time come from our own test runs.**
+shows which agent fits, how accurate it was, what the build would cost, and the pros and cons of
+each agent for that idea. Every part is matched to our closest test, or marked as untested.
+**The AI only guesses the list of tasks and the closest tests. Accuracy, price and time come from our own test runs.**
 
 ![A build plan for an example idea](docs/plan.jpg)
 
