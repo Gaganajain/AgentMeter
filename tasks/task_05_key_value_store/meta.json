@@ -1,0 +1,7 @@
+{
+  "id": "task_05_key_value_store",
+  "title": "Key-value store with transactions",
+  "difficulty": "hard",
+  "est_human_fix_minutes": 60,
+  "tests_total": 17
+}

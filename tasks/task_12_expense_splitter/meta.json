@@ -1,0 +1,7 @@
+{
+  "id": "task_12_expense_splitter",
+  "title": "Split group expenses",
+  "difficulty": "medium",
+  "est_human_fix_minutes": 25,
+  "tests_total": 15
+}
