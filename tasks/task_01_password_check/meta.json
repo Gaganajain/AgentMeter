@@ -1,0 +1,7 @@
+{
+  "id": "task_01_password_check",
+  "title": "Password strength check",
+  "difficulty": "easy",
+  "est_human_fix_minutes": 10,
+  "tests_total": 9
+}

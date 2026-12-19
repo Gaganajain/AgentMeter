@@ -1,0 +1,7 @@
+{
+  "id": "task_02_fix_shopping_cart",
+  "title": "Fix the shopping cart",
+  "difficulty": "medium",
+  "est_human_fix_minutes": 20,
+  "tests_total": 10
+}

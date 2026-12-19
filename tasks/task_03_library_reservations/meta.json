@@ -1,0 +1,7 @@
+{
+  "id": "task_03_library_reservations",
+  "title": "Library reservations",
+  "difficulty": "hard",
+  "est_human_fix_minutes": 45,
+  "tests_total": 15
+}
