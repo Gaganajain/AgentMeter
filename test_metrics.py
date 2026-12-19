@@ -5,7 +5,8 @@ Run it with:  python -m pytest test_metrics.py
 import pandas as pd
 import pytest
 
-from metrics import comparable_runs, load_runs, make_insight, recommend, summarise
+from metrics import (comparable_runs, likely_accuracy, load_runs, make_insight, plan_costs,
+                     recommend, summarise)
 
 
 def make_runs(*rows):
@@ -85,3 +86,22 @@ def test_loading_a_file(tmp_path):
     assert list(runs["cost_inr"]) == [3, 5]     # real charge first, else our table
     assert list(runs["success"]) == [True, False]
     assert list(runs["fix_minutes"]) == [10, 10]
+
+
+def test_likely_accuracy_is_careful():
+    low, high = likely_accuracy(39, 39)
+    assert round(low) == 91 and high == 100
+    low, high = likely_accuracy(38, 39)
+    assert round(low) == 87 and round(high, 1) == 99.5
+
+
+def test_plan_costs_adds_up_the_levels():
+    levels = pd.DataFrame([
+        dict(agent="a", difficulty="easy", avg_api_cost=1, true_cost_per_task=2,
+             avg_time_sec=60, success_rate=100),
+        dict(agent="a", difficulty="hard", avg_api_cost=10, true_cost_per_task=30,
+             avg_time_sec=120, success_rate=50)])
+    parts = [{"level": "easy", "tasks": 3}, {"level": "hard", "tasks": 1}]
+    row = plan_costs(parts, levels).iloc[0]
+    assert (row["tasks"], row["ai_price"], row["true_cost"], row["minutes"],
+            row["accuracy"]) == (4, 13, 36, 5, 87.5)

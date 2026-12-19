@@ -9,6 +9,21 @@ the **true cost per task**: API cost plus the cost of fixing failures.
 
 Built for the hackathon track "Cost per task for coding agents".
 
+![The AgentMeter dashboard](docs/dashboard.jpg)
+![The room where a visitor learns what AgentMeter does](docs/room.jpg)
+
+The site asks one question per screen: your idea, your answer, pros and cons, and the build plan.
+Every chart and table is on the "test data" screen at the end.
+
+## For founders: which AI should build your idea?
+
+Describe your idea in the dashboard. Claude Haiku splits it into small coding tasks, and AgentMeter
+shows which agent fits, how accurate it was, what the build would cost, and the pros and cons of
+each agent for that idea. Every part is matched to our closest test, or marked as untested.
+**The AI only guesses the list of tasks and the closest tests. Accuracy, price and time come from our own test runs.**
+
+![The answer for an example idea](docs/plan.jpg)
+
 ## Results
 
 <!-- results:start -->
@@ -75,6 +90,18 @@ notepad .env
 If the runner stops half way, run the same command again. It skips finished runs.
 Models, prices, limits and the hourly rate are all in `config.yaml`.
 
+### Put the dashboard online
+
+On [Streamlit Community Cloud](https://share.streamlit.io), create an app from this repo with branch
+`main` and file `dashboard.py`. In the advanced settings, add this secret:
+
+```
+ANTHROPIC_API_KEY = "your key"
+```
+
+Visitors can make 100 new plans a day in total (`PLANS_A_DAY` in `dashboard.py`), about ₹10 of
+credit. Running the tests themselves still needs Docker on your own computer.
+
 ## The metrics
 
 | Metric | Meaning |
@@ -85,6 +112,7 @@ Models, prices, limits and the hourly rate are all in `config.yaml`.
 | Human fix cost | Estimated repair minutes of failed runs × hourly rate (default ₹800) |
 | **True cost per task** | (API cost + human fix cost) ÷ number of runs |
 | Consistency | Share of tasks that passed on every try |
+| Likely accuracy | The range the real success rate is probably in (95% Wilson interval) |
 
 API cost is what OpenRouter charged. For models called directly at Anthropic, it is the
 number of tokens × the price in `config.yaml`.
@@ -109,6 +137,8 @@ number of tokens × the price in `config.yaml`.
 - The results are about these models in our simple loop. The same models can do better
   or worse in other tools.
 - Six runs happen at the same time, so run times include some waiting.
+- A build plan is a rough estimate. Real products also need design, hosting and testing, and
+  their parts can be harder than our small tasks. The text of an idea is sent to Anthropic.
 - If a run hits the 5-minute limit, the cost of its last unfinished request is not counted.
 
 ## Files
@@ -121,5 +151,7 @@ number of tokens × the price in `config.yaml`.
 | `hidden_tests.py` | Runs the hidden tests and counts passes |
 | `runner.py` | Runs the experiment and writes `results/results.csv` |
 | `metrics.py`, `test_metrics.py` | The calculations, and tests for them |
-| `dashboard.py` | The Streamlit dashboard |
+| `advisor.py` | Splits an idea into tasks, with one Claude call (about ₹0.10) |
+| `stage.py` | The animated entrance: the rings of screens and the room |
+| `dashboard.py`, `look.css` | The Streamlit dashboard and its styling |
 | `check_setup.py`, `check_tasks.py`, `try_agent.py` | Small helper scripts |

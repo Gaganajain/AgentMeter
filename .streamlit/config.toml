@@ -1,6 +1,15 @@
 [theme]
 base = "light"
-primaryColor = "#257de0"
+primaryColor = "#2f63d8"
+backgroundColor = "#f3f6fb"
+secondaryBackgroundColor = "#e6ecf7"
+textColor = "#16233f"
+# Two typefaces by Indian designers, loaded from Google Fonts
+font = "Mukta:https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700&display=swap, sans-serif"
+headingFont = "Teko:https://fonts.googleapis.com/css2?family=Teko:wght@500;600;700&display=swap, sans-serif"
 
 [browser]
 gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"   # hides the developer buttons

@@ -1,24 +1,28 @@
 # All settings for AgentMeter live here. Change values, save, and re-run.
 
 # ---- Models to compare ----
-# name       = short name used on the command line and in charts
+# name       = short name used on the command line
+# label      = full name shown in the dashboard
 # provider   = who runs the model: anthropic or openrouter (each needs its key in .env)
 # model      = the exact model id at that provider
 # price_*    = US dollars per 1 million tokens (checked in December 2026)
 agents:
   - name: haiku
+    label: Claude Haiku 5.5
     provider: anthropic
     model: claude-haiku-5-5
     price_input: 0.10
     price_output: 0.50
 
   - name: sonnet
+    label: Claude Sonnet 5.5
     provider: anthropic
     model: claude-sonnet-5-5
     price_input: 2.00
     price_output: 10.00
 
   - name: gpt-oss
+    label: gpt-oss 20B
     provider: openrouter
     model: openai/gpt-oss-20b
     price_input: 0.03

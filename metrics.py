@@ -70,6 +70,41 @@ def summarise(runs, hourly_rate, attempts, by=("agent",)):
     return pd.DataFrame(rows)
 
 
+def likely_accuracy(passed, total):
+    """The range the real accuracy is probably in, in % (95% Wilson interval).
+
+    A small test can be lucky: 39 of 39 is not proof of 100%.
+    """
+    z = 1.96
+    share = passed / total
+    middle = (share + z * z / (2 * total)) / (1 + z * z / total)
+    spread = z / (1 + z * z / total) * (share * (1 - share) / total
+                                        + z * z / (4 * total * total)) ** 0.5
+    return max(0, middle - spread) * 100, min(1, middle + spread) * 100
+
+
+def plan_costs(parts, levels):
+    """What a plan costs per agent, based on our measured results per difficulty.
+
+    parts: [{"level": "easy", "tasks": 4}, ...]; levels: summarise(..., by=agent, difficulty)
+    """
+    rows = []
+    for agent, group in levels.groupby("agent", sort=False):
+        group = group.set_index("difficulty")
+        counts = {level: sum(p["tasks"] for p in parts if p["level"] == level)
+                  for level in group.index}
+        total = sum(counts.values())
+
+        def add_up(column):
+            return sum(group.loc[level, column] * n for level, n in counts.items())
+
+        rows.append({"agent": agent, "tasks": total, "ai_price": add_up("avg_api_cost"),
+                     "true_cost": add_up("true_cost_per_task"),
+                     "minutes": add_up("avg_time_sec") / 60,
+                     "accuracy": add_up("success_rate") / total if total else float("nan")})
+    return pd.DataFrame(rows)
+
+
 def times(number):
     """Write a ratio in a short way: 3 -> "3x", 1.24 -> "1.2x"."""
     return f"{number:.0f}×" if number >= 10 else f"{number:.1f}×".replace(".0×", "×")

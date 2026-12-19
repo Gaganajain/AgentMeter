@@ -4,3 +4,8 @@ __pycache__/
 .pytest_cache/
 results/transcripts/
 results/backup_*.csv
+
+# Design skills used while building (other people's work, installed locally)
+.claude/skills/
+.unslop-anything/
+.hallmark/
