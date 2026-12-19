@@ -10,6 +10,10 @@ the **true cost per task**: API cost plus the cost of fixing failures.
 Built for the hackathon track "Cost per task for coding agents".
 
 ![The AgentMeter dashboard](docs/dashboard.jpg)
+![The room where a visitor learns what AgentMeter does](docs/room.jpg)
+
+The site asks one question per screen: your idea, your answer, pros and cons, and the build plan.
+Every chart and table is on the "test data" screen at the end.
 
 ## For founders: which AI should build your idea?
 
@@ -18,7 +22,7 @@ shows which agent fits, how accurate it was, what the build would cost, and the 
 each agent for that idea. Every part is matched to our closest test, or marked as untested.
 **The AI only guesses the list of tasks and the closest tests. Accuracy, price and time come from our own test runs.**
 
-![A build plan for an example idea](docs/plan.jpg)
+![The answer for an example idea](docs/plan.jpg)
 
 ## Results
 
@@ -136,5 +140,6 @@ number of tokens × the price in `config.yaml`.
 | `runner.py` | Runs the experiment and writes `results/results.csv` |
 | `metrics.py`, `test_metrics.py` | The calculations, and tests for them |
 | `advisor.py` | Splits an idea into tasks, with one Claude call (about ₹0.10) |
+| `stage.py` | The animated entrance: the rings of screens and the room |
 | `dashboard.py`, `look.css` | The Streamlit dashboard and its styling |
 | `check_setup.py`, `check_tasks.py`, `try_agent.py` | Small helper scripts |
