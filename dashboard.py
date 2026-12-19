@@ -184,4 +184,4 @@ show(figure, 90 + 34 * len(tasks))
 
 st.caption(
     f"Based on {len(runs)} runs of {runs['task_id'].nunique()} small Python tasks. "
-    "Human fix times are estimates. API cost is what OpenRouter charged.")
+    "Human fix times are estimates. API cost is from OpenRouter's bill, or tokens × list price for Claude models.")
