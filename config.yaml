@@ -2,20 +2,24 @@
 
 # ---- Models to compare ----
 # name       = short name used on the command line and in charts
-# model      = the exact model id on OpenRouter
-# price_*    = US dollars per 1 million tokens (from OpenRouter, 18 Dec 2026)
+# provider   = who runs the model: anthropic or openrouter (each needs its key in .env)
+# model      = the exact model id at that provider
+# price_*    = US dollars per 1 million tokens (checked in December 2026)
 agents:
   - name: haiku
-    model: anthropic/claude-haiku-5.5
+    provider: anthropic
+    model: claude-haiku-5-5
     price_input: 0.10
     price_output: 0.50
 
   - name: sonnet
-    model: anthropic/claude-sonnet-5.5
+    provider: anthropic
+    model: claude-sonnet-5-5
     price_input: 2.00
     price_output: 10.00
 
   - name: gpt-oss
+    provider: openrouter
     model: openai/gpt-oss-20b
     price_input: 0.03
     price_output: 0.13

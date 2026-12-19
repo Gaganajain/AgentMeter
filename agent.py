@@ -14,9 +14,14 @@ import requests
 
 from sandbox import run_python
 
-API_URL = "https://openrouter.ai/api/v1/chat/completions"
+# Where to send requests. Both services understand the same message format.
+API_URLS = {
+    "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+    "anthropic": "https://api.anthropic.com/v1/chat/completions",
+}
 COMMAND_TIMEOUT_SEC = 30    # limit for one command the agent runs
 MAX_RESULT_CHARS = 8000     # longer results are cut, to keep costs sane
+MAX_TRIES = 5               # how often to try one request when the API is busy
 
 SYSTEM_PROMPT = """You are a coding agent working in a small Python project folder.
 Use the tools to read files, write files and run code until the task is complete.
@@ -109,7 +114,7 @@ def run_command(command, work_dir, time_left):
 # ---------- Talking to the model ----------
 
 def call_model(agent, messages, api_key, max_output_tokens, deadline):
-    """Send the conversation to OpenRouter. Retries short outages.
+    """Send the conversation to the model. Retries short outages.
 
     The request runs in a side thread, so we can stop waiting at the deadline.
     """
@@ -118,7 +123,7 @@ def call_model(agent, messages, api_key, max_output_tokens, deadline):
     def send():
         try:
             response = requests.post(
-                API_URL,
+                API_URLS[agent.get("provider", "openrouter")],
                 headers={"Authorization": f"Bearer {api_key}"},
                 json={"model": agent["model"], "messages": messages, "tools": TOOLS,
                       "max_tokens": max_output_tokens},
@@ -129,7 +134,7 @@ def call_model(agent, messages, api_key, max_output_tokens, deadline):
             answer["status"] = 0
             answer["data"] = {"error": {"message": type(problem).__name__}}
 
-    for attempt in range(3):
+    for attempt in range(MAX_TRIES):
         answer.clear()
         thread = threading.Thread(target=send, daemon=True)
         thread.start()
@@ -141,7 +146,7 @@ def call_model(agent, messages, api_key, max_output_tokens, deadline):
             return data
         # Retry only problems that may go away: no connection, rate limit, server error.
         status = answer["status"]
-        if attempt < 2 and (status in (0, 200, 429) or status >= 500):
+        if attempt < MAX_TRIES - 1 and (status in (0, 200, 429) or status >= 500):
             time.sleep(min(5 * (attempt + 1), max(0, deadline - time.time())))
         else:
             break

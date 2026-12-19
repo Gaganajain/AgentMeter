@@ -39,12 +39,20 @@ COLUMNS = ["run_id", "agent", "model", "task_id", "difficulty", "attempt",
 # ---------- Loading things ----------
 
 def load_settings():
-    """Read config.yaml and the API key."""
+    """Read config.yaml and the API keys, e.g. {"openrouter": "sk-..."}."""
     config = yaml.safe_load((HERE / "config.yaml").read_text(encoding="utf-8"))
-    api_key = dotenv_values(HERE / ".env").get("OPENROUTER_API_KEY")
-    if not api_key:
-        sys.exit("No API key found. Put it in the .env file first.")
-    return config, api_key
+    env = dotenv_values(HERE / ".env")
+    keys = {"openrouter": env.get("OPENROUTER_API_KEY"),
+            "anthropic": env.get("ANTHROPIC_API_KEY")}
+    return config, keys
+
+
+def check_keys(agents, keys):
+    """Stop early if a chosen agent needs a key that is not in .env."""
+    for agent in agents:
+        provider = agent.get("provider", "openrouter")
+        if not keys[provider]:
+            sys.exit(f"{agent['name']} needs {provider.upper()}_API_KEY in the .env file.")
 
 
 def choose_agents(config, text):
@@ -77,7 +85,7 @@ def choose_tasks(text):
 
 # ---------- One run ----------
 
-def run_once(agent, task_dir, attempt, config, api_key, log=lambda line: None):
+def run_once(agent, task_dir, attempt, config, keys, log=lambda line: None):
     """Run one agent on one task in a fresh temp folder. Returns one result row."""
     meta = json.loads((task_dir / "meta.json").read_text(encoding="utf-8"))
     row = dict.fromkeys(COLUMNS, 0)
@@ -91,6 +99,7 @@ def run_once(agent, task_dir, attempt, config, api_key, log=lambda line: None):
             shutil.copytree(task_dir / "starter", work_dir, dirs_exist_ok=True)
             task_text = (task_dir / "task.md").read_text(encoding="utf-8")
 
+            api_key = keys[agent.get("provider", "openrouter")]
             stats = run_agent(agent, task_text, work_dir, api_key, config, log)
             messages = stats.pop("messages")
             row.update({k: v for k, v in stats.items() if k in COLUMNS})
@@ -144,10 +153,11 @@ def main():
                         help="start over (the old results file is kept as a backup)")
     options = parser.parse_args()
 
-    config, api_key = load_settings()
+    config, keys = load_settings()
     agents = choose_agents(config, options.agents)
     tasks = choose_tasks(options.tasks)
     attempts = options.attempts or config["attempts_per_task"]
+    check_keys(agents, keys)
     prepare_sandbox()
 
     if options.fresh and RESULTS.exists():
@@ -171,12 +181,12 @@ def main():
         agent, task, attempt = job
         if totals["spent"] >= config["max_spend_inr"] or totals["no_credit"]:
             return
-        row = run_once(agent, task, attempt, config, api_key)
+        row = run_once(agent, task, attempt, config, keys)
         with lock:
             save_rows([row], "a")
             totals["spent"] += row["api_cost_inr"]
             totals["done"] += 1
-            if "API error 402" in row["error"]:
+            if "API error 402" in row["error"] or "credit balance" in row["error"]:
                 totals["no_credit"] = True  # no point in starting more runs
             result = "ERROR" if row["error"] else "pass" if row["success"] else "FAIL"
             print(f"[{totals['done']}/{len(jobs)}] {agent['name']} | {task.name} | "
@@ -187,7 +197,7 @@ def main():
         list(pool.map(do_job, jobs))
 
     if totals["no_credit"]:
-        print("Stopped: your OpenRouter account is out of credit. Add some, then run "
+        print("Stopped: your API account is out of credit. Add some, then run "
               "the same command again to continue.")
     spent = totals["spent"]
     if spent >= config["max_spend_inr"]:
