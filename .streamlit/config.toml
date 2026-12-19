@@ -1,6 +1,12 @@
 [theme]
 base = "light"
-primaryColor = "#257de0"
+primaryColor = "#0b6b43"
+backgroundColor = "#f1f6f1"
+secondaryBackgroundColor = "#e3ede5"
+textColor = "#14231b"
+# Two typefaces by Indian designers, loaded from Google Fonts
+font = "Mukta:https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700&display=swap, sans-serif"
+headingFont = "Teko:https://fonts.googleapis.com/css2?family=Teko:wght@500;600;700&display=swap, sans-serif"
 
 [browser]
 gatherUsageStats = false

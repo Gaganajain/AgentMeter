@@ -9,6 +9,8 @@ the **true cost per task**: API cost plus the cost of fixing failures.
 
 Built for the hackathon track "Cost per task for coding agents".
 
+![The AgentMeter dashboard: a fare meter for each AI agent](docs/dashboard.jpg)
+
 ## Results
 
 <!-- results:start -->
@@ -121,5 +123,5 @@ number of tokens × the price in `config.yaml`.
 | `hidden_tests.py` | Runs the hidden tests and counts passes |
 | `runner.py` | Runs the experiment and writes `results/results.csv` |
 | `metrics.py`, `test_metrics.py` | The calculations, and tests for them |
-| `dashboard.py` | The Streamlit dashboard |
+| `dashboard.py`, `look.css` | The Streamlit dashboard and its styling |
 | `check_setup.py`, `check_tasks.py`, `try_agent.py` | Small helper scripts |
