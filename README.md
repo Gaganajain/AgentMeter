@@ -1,5 +1,7 @@
 # AgentMeter
 
+**[Watch the demo video](https://drive.google.com/drive/folders/1enHIsaBMipPFmm7a3GAclaqcR4aItu9N?usp=sharing)** | **[Open the live app](https://agentmeter-gagana.streamlit.app)**
+
 **What does it really cost to get a coding task done?**
 
 A cheap AI model looks like a bargain per API call. But when it fails, a person has
