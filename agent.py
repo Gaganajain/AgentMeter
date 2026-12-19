@@ -4,6 +4,7 @@ The loop: ask the model what to do -> do it -> tell it the result -> repeat,
 until it says "done", runs out of steps, or runs out of time.
 """
 import json
+import re
 import shlex
 import threading
 import time
@@ -40,7 +41,8 @@ TOOLS = [
     make_tool("read_file", "Read a file.", path="File path, e.g. cart.py"),
     make_tool("write_file", "Create a file, or replace its whole content.",
               path="File path, e.g. cart.py", content="The full new file content"),
-    make_tool("run_command", "Run a Python or pytest command. Other programs are not allowed.",
+    make_tool("run_command", "Run one Python or pytest command. There is no shell, so "
+              "no pipes, redirects or '&&'. Output and errors are both returned.",
               command="e.g. 'python cart.py' or 'pytest -q'"),
     make_tool("done", "Say that the task is complete."),
 ]
@@ -81,7 +83,16 @@ def use_tool(name, args, work_dir, time_left):
 
 
 def run_command(command, work_dir, time_left):
-    words = shlex.split(command)
+    # Some models send code as:  python - << 'PY' ...code... PY
+    heredoc = re.fullmatch(r"python3? -? *<<\s*['\"]?(\w+)['\"]?[ \t]*\n(.*)\n\1\s*",
+                           command.strip().replace("\r\n", "\n"), re.DOTALL)
+    if heredoc:
+        words = ["python", "-c", heredoc.group(2)]
+    else:
+        words = [w for w in shlex.split(command) if w != "2>&1"]
+        if any(w in ("&&", "||", "|", ";", ">", ">>", "<", "<<") for w in words):
+            return "Error: there is no shell. Send one plain python or pytest command."
+
     if words and words[0] in ("python", "python3"):
         python_args = words[1:]
     elif words and words[0] == "pytest":
@@ -155,6 +166,7 @@ def run_agent(agent, task_text, work_dir, api_key, config, log=lambda line: None
         {"role": "user", "content": f"{task_text}\n\nFiles in the folder: {', '.join(files)}"},
     ]
 
+    said_text = False  # did the model just answer in words, without a tool?
     try:
         while stats["steps_used"] < config["max_steps"] and not stats["finished"]:
             if time.time() >= deadline:
@@ -173,8 +185,14 @@ def run_agent(agent, task_text, work_dir, api_key, config, log=lambda line: None
 
             if not calls:
                 log(f"step {stats['steps_used']}: text only, no tool used")
+                has_text = bool((reply.get("content") or "").strip())
+                if has_text and said_text:
+                    stats["finished"] = True  # said it twice in words: accept that as done
+                said_text = has_text
                 messages.append({"role": "user",
                                  "content": "Use a tool to continue, or call `done`."})
+            else:
+                said_text = False
 
             for call in calls:
                 stats["tool_calls"] += 1
