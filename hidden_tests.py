@@ -1,6 +1,6 @@
 """Runs a task's hidden tests on a folder of code and counts the passes.
 
-Used by check_tasks.py, try_agent.py and the runner.
+Used by check_tasks.py and runner.py.
 """
 import shutil
 import xml.etree.ElementTree as ET
@@ -17,13 +17,12 @@ def run_hidden_tests(work_dir, task_dir, timeout_sec):
                     ignore=shutil.ignore_patterns("__pycache__"))
 
     # Our own pytest settings, so files left by an agent cannot change them.
-    settings = tests_dir / "pytest.ini"
-    settings.write_text("[pytest]\n")
+    (tests_dir / "pytest.ini").write_text("[pytest]\n")
     report = tests_dir / "report.xml"
 
     _, _, timed_out = run_python(
-        ["-m", "pytest", "hidden_tests", "-q", "-c", str(settings), "--noconftest",
-         "-p", "no:cacheprovider", f"--junitxml={report}"],
+        ["-m", "pytest", "hidden_tests", "-q", "-c", "hidden_tests/pytest.ini",
+         "--noconftest", "-p", "no:cacheprovider", "--junitxml=hidden_tests/report.xml"],
         work_dir, timeout_sec)
     if timed_out or not report.exists():
         return 0

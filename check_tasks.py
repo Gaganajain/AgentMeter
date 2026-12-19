@@ -13,9 +13,11 @@ import tempfile
 from pathlib import Path
 
 from hidden_tests import run_hidden_tests
+from sandbox import prepare_sandbox
 
 HERE = Path(__file__).parent
 all_good = True
+prepare_sandbox()
 
 for task_dir in sorted((HERE / "tasks").glob("task_*")):
     meta = json.loads((task_dir / "meta.json").read_text(encoding="utf-8"))

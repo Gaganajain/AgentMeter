@@ -30,3 +30,4 @@ max_steps: 15                    # the agent must stop after this many steps
 run_timeout_sec: 300             # hard limit for one agent run (5 minutes)
 test_timeout_sec: 60             # hard limit for one hidden-test run
 max_output_tokens: 8000          # longest single reply a model may give
+max_spend_inr: 500               # the runner stops if one session costs more than this

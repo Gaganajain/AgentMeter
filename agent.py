@@ -203,6 +203,7 @@ def run_agent(agent, task_text, work_dir, api_key, config, log=lambda line: None
     except Exception as problem:  # one bad run must never stop the whole experiment
         stats["error"] = f"{type(problem).__name__}: {problem}"
 
+    stats["messages"] = messages
     stats["wall_time_sec"] = round(time.time() - start, 1)
     return stats
 
